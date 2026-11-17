@@ -1,0 +1,105 @@
+3do|Panasonic 3DO|.7z .bin .chd .cue .iso .zip
+amiga|Commodore Amiga|.adf .adz .dms .hdf .ipf .lha .m3u .uae .zip
+amigacd32|Commodore Amiga CD 32|.cue .hdf .iso .lha .zip
+amstradcpc|Amstrad CPC|.7z .cdt .dsk .m3u .sna .tap .voc .zip
+amstradgx4000|Amstrad GX4000|.cdt .cpr .dsk .m3u .sna .tap .voc .zip
+arcade|Arcade|.7z .cmd .zip
+atari2600|Atari 2600|.7z .a26 .bin .zip
+atari5200|Atari 5200|.7z .a52 .atr .atx .bin .cas .cdm .rom .xex .xfd .zip
+atari7800|Atari 7800|.7z .a78 .bin .zip
+atari800|Atari 800|.7z .a52 .atr .atx .bin .cas .cdm .rom .xex .xfd .zip
+atarijaguar|Atari Jaguar|.j64 .jag .zip
+atarilynx|Atari Lynx|.7z .lnx .zip
+atarist|Atari ST|.7z .dim .ipf .m3u .msa .st .stx .zip
+atomiswave|Atomiswave|.7z .bin .dat .lst .zip
+c128|Commodore 128|.7z .crt .d64 .g64 .m3u .prg .t64 .x64 .zip
+c16|Commodore Plus4|.d64 .g64 .t64 .x64 .zip
+c64|Commodore 64|.7z .crt .d64 .m3u .prg .t64 .tap .zip
+cdi|Phillips CDI|.chd .iso
+coleco|ColecoVision|.7z .bin .col .rom .zip
+cps1|Capcom PlaySystem 1|.7z .zip
+cps2|Capcom PlaySystem 2|.7z .zip
+cps3|Capcom PlaySystem 3|.7z .zip
+daphne|Daphne|.daphne
+doom|Doom|.doom .iwad .pwad .wad
+dreamcast|Sega Dreamcast|.7z .cdi .chd .gdi .m3u .zip
+famicom|Nintendo Famicom|.7z .nes .nesm .unf .unif .zip
+fbneo|Final Burn Neo|.7z .zip
+fds|Nintendo Famicom Disk System|.7z .fds .zip
+fmtownsux|FM Towns|.cmd
+freej2me|Java Games|.jar
+gameandwatch|Nintendo Game and Watch|.7z .mgw .zip
+gamecube|Nintendo GameCube|.ciso .gcm .gcz .iso .rvz .wbfs
+gamegear|Sega Game Gear|.7z .bin .gg .zip
+gamegearh|Sega Game Gear Hacks|.7z .bin .gg .zip
+games|Wolfenstein 3D|.ecwolf .n3d .sd2 .sd3 .sod .wl6
+gb|Nintendo Game Boy|.7z .gb .zip
+gba|Nintendo Game Boy Advance|.7z .gba .zip
+gbah|Nintendo Game Boy Advance hacks|.7z .gba .zip
+gbc|Nintendo Game Boy Color|.7z .gb .gbc .zip
+gbch|Nintendo Game Boy Color Hacks|.7z .gb .gbc .zip
+gbh|Nintendo Game Boy Hacks|.7z .gb .zip
+genesis|Sega Genesis|.68k .7z .bin .gen .md .sg .sgd .smd .zip
+genh|Sega Genesis Hacks|.68k .7z .bin .gen .md .sg .sgd .smd .zip
+gmloader|Gamemaker Loader|.apk .zip
+intellivision|Mattel Intellivision|.7z .bin .int .rom .zip
+karaoke|Karaoke|.cdg
+mame|Arcade MAME|.7z .cmd .zip
+mastersystem|Sega Master System|.7z .bin .sms .zip
+megadrive|Sega Mega Drive|.68k .7z .bin .gen .md .sg .sgd .smd .zip
+megadrive-japan|Sega Mega Drive Japan|.68k .7z .bin .gen .md .sg .sgd .smd .zip
+megadrivemsu|Sega Mega Drive MSU|.7z .bin .gen .md .sg .smd .zip
+megaduck|MegaDuck|.7z .bin .zip
+mplayer|Media Player|.avi .m3u .mkv .mov .mp4 .mpg .sh .twi .wmv .ytb
+msx|MSX|.7z .cas .dsk .m3u .mx1 .mx2 .rom .zip
+msx2|MSX2|.7z .cas .dsk .m3u .mx1 .mx2 .rom .zip
+n64|Nintendo 64|.7z .n64 .v64 .z64 .zip
+naomi|Sega Naomi|.7z .bin .dat .lst .zip
+nds|Nintendo DS|.7z .nds .zip
+neocd|SNK Neo-Geo CD|.7z .chd .cue .iso .zip
+neogeo|SNK Neo-Geo|.7z .zip
+nes|Nintendo Entertainment System|.7z .nes .nesm .unf .unif .zip
+nesh|Nintendo Entertainment System Hacks|.7z .nes .nesm .unf .unif .zip
+ngp|SNK Neo-Geo Pocket|.7z .ngp .zip
+ngpc|SNK Neo-Geo Pocket Color|.7z .ngc .zip
+odyssey|Magnavox Odyssey 2|.7z .bin .zip
+openbor|OpenBOR|.pak
+pc|DOS x86|.bat .com .exe .sh .zip
+pc98|NEC PC-9800|.2hd .88d .98d .d88 .d98 .dup .fdd .fdi .hdd .hdi .hdm .hdn .nhd .tfd .thd .xdf .zip
+pcengine|NEC PC-Engine|.7z .bin .pce .zip
+pcenginecd|NEC PC-Engine CD|.7z .bin .ccd .chd .cue .img .iso .pce .zip
+pcfx|NEC PC-FX|.ccd .chd .cue .toc .zip
+pgm2|PolyGame Master|.zip
+pico-8|PICO-8 fantasy console|.p8 .png
+pokemini|Pokemon Mini|.7z .min .zip
+psp|Sony Playstation Portable|.cso .iso .pbp
+pspminis|Sony Playstation Portable Minis|.cso .iso .pbp
+psx|Sony Playstation|.7z .bin .cbn .ccd .chd .cue .img .iso .m3u .mdf .pbp .toc .zip
+saturn|Sega Saturn|.bin .chd .cue .iso .mds .zip
+sc-3000|Sega SC-3000|.7z .bin .sg .zip
+screenshots|Screenshots|.jpg .pbm .png
+sega32x|Sega 32X|.32x .7z .bin .md .smd .zip
+segacd|Sega CD|.7z .chd .cue .iso .m3u .zip
+sfc|Nintendo Super Famicom|.7z .bs .bsx .dx2 .fig .gd3 .gd7 .sfc .smc .st .swc .zip
+sg-1000|Sega SG-1000|.7z .bin .sg .zip
+sgfx|NEC Super Grafx|.7z .ccd .chd .cue .pce .sgx .zip
+snes|Nintendo Super Nintendo|.7z .bs .bsx .dx2 .fig .gd3 .gd7 .sfc .smc .st .swc .zip
+snesh|Nintendo Super Nintendo Hacks|.7z .bs .bsx .dx2 .fig .gd3 .gd7 .sfc .smc .st .swc .zip
+snesmsu1|Near's Super Nintendo MSU1|.7z .bs .bsx .dx2 .fig .gd3 .gd7 .sfc .smc .st .swc .zip
+solarus|Solarus|.solarus
+supervision|Supervision|.7z .bin .sv .zip
+tg16|NEC TurboGrafx 16|.7z .bin .pce .zip
+tg16cd|NEC TurboGrafx 16-CD|.7z .bin .ccd .chd .cue .img .iso .pce .zip
+tic-80|TIC-80|.tic
+uzebox|uzebox|.hex .uze
+vectrex|Milton Bradley Vectrex|.7z .bin .gam .vec .zip
+vic20|Commodore Vic 20|.d64 .g64 .t64 .x64 .zip
+videopac|Philips VideoPac|.bin
+virtualboy|Nintendo Virtual Boy|.7z .vb .zip
+wii|Nintendo Wii|.ciso .gcm .gcz .iso .rvz .wad .wbfs
+wonderswan|Bandai Wonderswan|.7z .ws .zip
+wonderswancolor|Bandai Wonderswan Color|.7z .wsc .zip
+x1|Sharp X1|.2d .2hd .7z .88d .cmd .d88 .dup .dx1 .hdm .tap .tfd .xdf .zip
+x68000|Sharp X68000|.2hd .7z .88d .cmd .d88 .dim .dup .hdf .hdm .img .m3u .xdf .zip
+zx81|Sinclair ZX81|.7z .p .tzx .zip
+zxspectrum|Sinclair ZX Spectrum|.7z .rzx .scl .tap .trd .tzx .z80 .zip

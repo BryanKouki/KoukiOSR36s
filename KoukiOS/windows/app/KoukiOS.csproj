@@ -1,0 +1,46 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- KoukiOS Studio: .NET Framework 4.8 (já vem no Windows 10/11), um exe só, com o KoukiOS embutido. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>KoukiOS</AssemblyName>
+    <RootNamespace>Kouki</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <Version>0.1.0</Version>
+    <Product>KoukiOS Studio</Product>
+    <!-- no PDB and no build path inside the exe: it would carry the builder's user name and folders -->
+    <DebugType>none</DebugType>
+    <Deterministic>true</Deterministic>
+    <PathMap>$(MSBuildProjectDirectory)=KoukiOS</PathMap>
+    <GenerateResourceUsePreserializedResources>false</GenerateResourceUsePreserializedResources>
+    <!-- sem NuGet: compila contra o .NET Framework 4.8 que já vem no Windows -->
+    <AutomaticallyUseReferenceAssemblyPackages>false</AutomaticallyUseReferenceAssemblyPackages>
+    <FrameworkPathOverride>$(WINDIR)\Microsoft.NET\Framework64\v4.0.30319</FrameworkPathOverride>
+    <EnableDefaultCompileItems>true</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Management" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.Net" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Remove="testes\**" />
+    <None Remove="testes\**" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- resources/card.zip é gerado por build_exe.py a partir de installer/cartao -->
+    <EmbeddedResource Include="resources\card.zip" LogicalName="card.zip" />
+    <EmbeddedResource Include="resources\consoles.txt" LogicalName="consoles.txt" />
+    <EmbeddedResource Include="resources\bootlogo.bmp" LogicalName="bootlogo.bmp" />
+    <!-- remendo goodluckOS -> KoukiOS (gerado por sistema/tools/brand_koukios.py) -->
+    <EmbeddedResource Include="..\..\system\brand\brand.bin" LogicalName="brand.bin" />
+    <!-- índices de scans do LaunchBox (Cartouche, app/data/art): nomes e arquivos, sem imagens -->
+    <EmbeddedResource Include="resources\art\*.tsv" LogicalName="art/%(Filename).tsv" />
+  </ItemGroup>
+</Project>
