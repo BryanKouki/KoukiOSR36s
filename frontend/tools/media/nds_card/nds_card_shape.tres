@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="BoxCartShape" format=3]
+
+; Cartão de Nintendo DS (medidas reais, mm): 35 x 33 x 3,8; label de 30 x 25,5 a 2 mm do topo.
+; Mesma forma paramétrica do Cartouche (box_cart_shape.gd, GPL-3.0), valores nossos.
+[ext_resource type="Script" path="res://carousel/models/box_cart_shape.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+width = 35.0
+height = 33.0
+depth = 3.8
+corner = 2.0
+label = Rect2(2.5, 2.0, 30.0, 25.5)
