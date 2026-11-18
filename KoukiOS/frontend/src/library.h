@@ -8,7 +8,7 @@
 #define MAX_GAMES 8192
 
 typedef struct {
-    char name[32], title[64], dir[256], ext[192], command[256];
+    char name[32], title[64], dir[256], dir2[256], ext[192], command[256]; /* dir2: second folder (goodluckOS TF-2) */
     char emulator[32], core[48]; /* default from es_systems.cfg (core default="true") */
     char media[24];
     int first, n; /* range in games[] */
@@ -24,6 +24,11 @@ extern System systems[MAX_SYSTEMS];
 extern int nsystems;
 extern Game games[MAX_GAMES];
 extern int ngames;
+/* goodluckOS: the [ENTRY] applications of apps.puppy (Apps panel), without Reboot/Power off (power menu) and KoukiOS */
+#define MAX_APPS 32
+typedef struct { char name[48], command[480]; } App;
+extern App lib_apps[MAX_APPS];
+extern int lib_napps;
 extern int lib_goodluck; /* 1 = goodluckOS (apps.puppy); 0 = EmuELEC (es_systems.cfg) */
 
 const char *lib_str(uint32_t ofs);

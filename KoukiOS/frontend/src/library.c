@@ -51,7 +51,7 @@ static long read_file(const char *fpath, char *dst, long max)
 static void resolve(const char *fpath, char *out, int size)
 {
     if (root_[0] && !strncmp(fpath, "/storage", 8)) snprintf(out, size, "%s%s", root_, fpath + 8);
-    else if (root_[0] && (!strncmp(fpath, "/usr/", 5) || !strncmp(fpath, "/home/", 6))) snprintf(out, size, "%s%s", root_, fpath); /* PC: fixture */
+    else if (root_[0] && (!strncmp(fpath, "/usr/", 5) || !strncmp(fpath, "/home/", 6) || !strncmp(fpath, "/media/", 7))) snprintf(out, size, "%s%s", root_, fpath); /* PC: fixture */
     else snprintf(out, size, "%s", fpath);
 }
 void lib_real(const char *fpath, char *out, int size) { resolve(fpath, out, size); }
@@ -131,11 +131,11 @@ static int tab_find(uint32_t h, const char *name)
     }
 }
 
-static void add_entry(const System *s, int si, const char *name, const char *fname_rel, uint32_t h)
+static void add_entry(const char *devdir, int si, const char *name, const char *fname_rel, uint32_t h)
 {
     char fpath[700];
     if (ngames >= MAX_GAMES) return;
-    snprintf(fpath, sizeof fpath, "%s/%s", s->dir, fname_rel);
+    snprintf(fpath, sizeof fpath, "%s/%s", devdir, fname_rel);
     Game *j = &games[ngames];
     j->hash = h;
     j->name = stash(name, strlen(name));
@@ -144,11 +144,11 @@ static void add_entry(const System *s, int si, const char *name, const char *fna
     if (j->name && j->fname) ngames++;
 }
 
-static void read_games(System *s, int si)
+/* games of one folder of system s (device path devdir), appended to games[] */
+static void read_dir(System *s, int si, const char *devdir)
 {
     char dir[512], fpath[600], txt[512], fname[512];
-    resolve(s->dir, dir, sizeof dir);
-    s->first = ngames;
+    resolve(devdir, dir, sizeof dir);
     /* 1) what really exists in the folder (ES also only shows files that exist) */
     memset(tab_i, 0, sizeof tab_i);
     int nfnames = 0;
@@ -170,7 +170,7 @@ static void read_games(System *s, int si)
         np += l;
     }
     if (d) closedir(d);
-    if (!nfnames) { s->n = 0; return; }
+    if (!nfnames) return;
     /* 1b) the firmware copies /usr/roms/<system> again on every boot (mount_romfs.sh: 104 NES homebrews):
      * those files are hidden; deleting them from the card does not help and we do not touch the system */
     char sys_fw[300];
@@ -212,7 +212,7 @@ static void read_games(System *s, int si)
                     int i = tab_find(lib_hash(rel), rel);
                     if (i >= 0 && !used[i]) {
                         if (!tag(p, end, "name", txt, sizeof txt)) snprintf(txt, sizeof txt, "%s", rel);
-                        add_entry(s, si, txt, rel, lib_hash(rel));
+                        add_entry(devdir, si, txt, rel, lib_hash(rel));
                         used[i] = 1;
                     }
                 }
@@ -226,8 +226,15 @@ static void read_games(System *s, int si)
         snprintf(txt, sizeof txt, "%s", name);
         char *point = strrchr(txt, '.');
         if (point) *point = 0;
-        add_entry(s, si, txt, name, lib_hash(name));
+        add_entry(devdir, si, txt, name, lib_hash(name));
     }
+}
+
+static void read_games(System *s, int si)
+{
+    s->first = ngames;
+    read_dir(s, si, s->dir);
+    if (s->dir2[0]) read_dir(s, si, s->dir2); /* goodluckOS: the second card (TF-2, /media/external) too */
     s->n = ngames - s->first;
     qsort(games + s->first, (size_t)s->n, sizeof(Game), cmp_game);
     int w = s->first;
@@ -265,8 +272,37 @@ int lib_desc(int g, char *out, int size)
 
 /* goodluckOS: systems from the [ARCHIVE] blocks of apps.puppy (the system's and the user's in /home/player).
  * COMMAND uses %s for the ROM; ENTRY_EXTENSIONS has no dot, separated by ';'. */
+/* a finished [ARCHIVE] block: new platform, or replaces an earlier one with the same name */
+static void puppy_finish(System *s)
+{
+    if (!s || !s->name[0] || !s->dir[0] || !s->command[0]) return;
+    for (int i = 0; i < nsystems; i++)
+        if (&systems[i] != s && !strcmp(systems[i].name, s->name)) {
+            SDL_Log("apps.puppy: %s replaced (%s)", s->name, s->command);
+            systems[i] = *s;
+            return;
+        }
+    nsystems++;
+}
+
+App lib_apps[MAX_APPS];
+int lib_napps;
+
+static void app_finish(App *a)
+{
+    if (!a || !a->name[0] || !a->command[0]) return;
+    if (strstr(a->command, "/sbin/reboot") || strstr(a->command, "/sbin/poweroff") || strstr(a->command, "kouki_puppy") ||
+        !strcmp(a->command, "true") || !SDL_strcasecmp(a->name, "KoukiOS"))
+        return; /* power menu, and the way back to us */
+    for (int i = 0; i < lib_napps; i++)
+        if (!strcmp(lib_apps[i].name, a->name)) { lib_apps[i] = *a; return; } /* the user's file replaces the system's */
+    if (lib_napps < MAX_APPS) lib_apps[lib_napps++] = *a;
+}
+
 static void load_puppy(const char *filename)
 {
+    static App app;
+    int in_app = 0;
     char fpath[512];
     resolve(filename, fpath, sizeof fpath);
     if (read_file(fpath, buf, sizeof buf) < 0) return;
@@ -275,12 +311,18 @@ static void load_puppy(const char *filename)
         char *end = strchr(l, '\n');
         if (end) *end = 0;
         if (end && end > l && end[-1] == '\r') end[-1] = 0;
+        if (l[0] == '[' && in_app) { app_finish(&app); in_app = 0; }
+        if (!strncmp(l, "[ENTRY]", 7)) { memset(&app, 0, sizeof app); in_app = 1; }
+        if (in_app && l[0] != '[' && l[0] != '#') {
+            if (!strncmp(l, "NAME=", 5)) snprintf(app.name, sizeof app.name, "%s", l + 5);
+            else if (!strncmp(l, "COMMAND=", 8)) snprintf(app.command, sizeof app.command, "%s", l + 8);
+        }
         if (!strncmp(l, "[ARCHIVE]", 9)) {
-            if (s && s->name[0] && s->dir[0] && s->command[0]) nsystems++;
+            puppy_finish(s);
             s = &systems[nsystems];
             memset(s, 0, sizeof *s);
         } else if (l[0] == '[') {
-            if (s && s->name[0] && s->dir[0] && s->command[0]) nsystems++;
+            puppy_finish(s);
             s = NULL; /* [ENTRY] and others: applications, not games */
         } else if (s && l[0] != '#') {
             char *eq = strchr(l, '=');
@@ -290,10 +332,12 @@ static void load_puppy(const char *filename)
                 if (!SDL_strcasecmp(l, "NAME")) snprintf(s->title, sizeof s->title, "%s", v);
                 else if (!SDL_strcasecmp(l, "COMMAND")) snprintf(s->command, sizeof s->command, "%s", v);
                 else if (!SDL_strcasecmp(l, "ENTRY_DIRECTORIES")) {
-                    /* shortcut: only the first folder (the internal card); TF-2 (/media/external) comes later */
-                    snprintf(s->dir, sizeof s->dir, "%.*s", (int)strcspn(v, ";"), v);
-                    const char *b = strrchr(s->dir, '/');
-                    snprintf(s->name, sizeof s->name, "%s", b ? b + 1 : s->dir);
+                    size_t n1 = strcspn(v, ";");
+                    snprintf(s->dir, sizeof s->dir, "%.*s", (int)n1, v);
+                    if (v[n1] == ';') snprintf(s->dir2, sizeof s->dir2, "%.*s", (int)strcspn(v + n1 + 1, ";"), v + n1 + 1);
+                    /* the platform is named after its last folder (goodluckOS main has "roms/doom;.../roms/nds" for DS) */
+                    const char *d = s->dir2[0] ? s->dir2 : s->dir, *b = strrchr(d, '/');
+                    snprintf(s->name, sizeof s->name, "%s", b ? b + 1 : d);
                 } else if (!SDL_strcasecmp(l, "ENTRY_EXTENSIONS")) {
                     int k = 0;
                     for (const char *p = v; *p && k < (int)sizeof s->ext - 24;) {
@@ -311,7 +355,8 @@ static void load_puppy(const char *filename)
         }
         l = end ? end + 1 : NULL;
     }
-    if (s && s->name[0] && s->dir[0] && s->command[0] && nsystems < MAX_SYSTEMS) nsystems++;
+    if (nsystems < MAX_SYSTEMS) puppy_finish(s);
+    if (in_app) app_finish(&app);
 }
 
 int lib_load(const char *root, const char *data_dir)
@@ -320,6 +365,7 @@ int lib_load(const char *root, const char *data_dir)
     Uint32 t0 = SDL_GetTicks();
     snprintf(root_, sizeof root_, "%s", root ? root : "");
     nsystems = 0;
+    lib_napps = 0;
     resolve("/usr/share/puppy/apps.puppy", fpath, sizeof fpath);
     FILE *test = fopen(fpath, "rb");
     lib_goodluck = test != NULL;

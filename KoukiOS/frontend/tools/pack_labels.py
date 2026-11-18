@@ -41,16 +41,34 @@ def label_aspect(mesh_path):
     return (max(xs) - min(xs)) / (max(ys) - min(ys))
 
 
-def to_565(img_path, prop):
-    im = Image.open(img_path).convert("RGB")
+KEEP_MIN = 0.7  # crop only if >= 70% of the image stays; else the whole cover fits, never stretched (same in the Studio)
+
+
+def fit_label(im, prop, anchor_y=0.5):
+    """image -> label area of proportion prop (w/h): crop when little is lost, else the whole image centred on its
+    border colour (a portrait Genesis/Master System box on a wide label keeps its title)"""
     w, h = im.size
-    if w / h > prop:
-        nw = round(h * prop)
-        im = im.crop(((w - nw) // 2, 0, (w - nw) // 2 + nw, h))
-    else:
+    keep = min(w / h / prop, prop / (w / h))
+    if keep >= KEEP_MIN:
+        if w / h > prop:
+            nw = round(h * prop)
+            return im.crop(((w - nw) // 2, 0, (w - nw) // 2 + nw, h))
         nh = round(w / prop)
-        im = im.crop((0, (h - nh) // 2, w, (h - nh) // 2 + nh))
-    im = im.resize((128, 128), Image.LANCZOS)
+        y = max(0, min(h - nh, round((h - nh) * anchor_y)))
+        return im.crop((0, y, w, y + nh))
+    border = [im.getpixel((x, y)) for x in range(0, w, max(1, w // 16)) for y in (0, h - 1)] + \
+             [im.getpixel((x, y)) for y in range(0, h, max(1, h // 16)) for x in (0, w - 1)]
+    fill = tuple(sum(c[k] for c in border) // len(border) for k in range(3))
+    cw, ch = (round(512 * prop), 512) if prop < 1 else (512, round(512 / prop))
+    s = min(cw / w, ch / h)
+    canvas = Image.new("RGB", (cw, ch), fill)
+    canvas.paste(im.resize((max(1, round(w * s)), max(1, round(h * s))), Image.LANCZOS),
+                 ((cw - round(w * s)) // 2, (ch - round(h * s)) // 2))
+    return canvas
+
+
+def to_565(img_path, prop):
+    im = fit_label(Image.open(img_path).convert("RGB"), prop).resize((128, 128), Image.LANCZOS)
     out = bytearray()
     px = im.tobytes()
     for i in range(0, len(px), 3):

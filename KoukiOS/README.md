@@ -8,9 +8,9 @@ the emulator while you play.
 
 > **Tested on:** R36S clone, board **GA36-MB V1.2 20260416**, screen **panel 2**, factory image
 > `GA36-UDT-ARKOS-TF-R-20260825` (EmuELEC 4.7, shown as "ArkOS 2.0").
-> Status: **preview (v0.1)**. Everything below is checked on the PC with automated 640x480 captures (63 screens in
-> 3 languages); the full device test list is in [docs/TESTING.md](docs/TESTING.md) and what still needs the device is
-> in [docs/AUDIT.md](docs/AUDIT.md).
+> Status: **preview (v0.1)**. Everything below is checked on the PC with automated 640x480 captures (72 screens in
+> each of 3 languages) and PASS/FAIL tests; the device test list is in [docs/TESTING.md](docs/TESTING.md) and what
+> still needs the device is in [docs/AUDIT.md](docs/AUDIT.md).
 
 ### Three ways to use it
 
@@ -27,19 +27,24 @@ the emulator while you play.
   Smooth 2x. Spring, showcase pose, sway and rest come from [Cartouche](CREDITS.md) (GPL-3.0).
 - **2D mode:** only the front cover, large and flat.
 - **12 media:** GB/GBC, GBA, NES, Famicom, SNES (US and PAL), N64, Mega Drive, Master System, DS card, PS1 and
-  Dreamcast discs. Consoles without a model show the cover on a rounded card with the console's box proportion.
+  Dreamcast discs. Consoles without a model use KoukiOS's own **game card** (light body, a cut corner, the cover large
+  and inset, soft shadow). Labels are never stretched: a cover is cropped only when at least 70% of it stays, otherwise
+  it is fitted whole.
 - **Socket-style settings:** Platforms (hide, reorder), Appearance (9 palettes, dark mode, dots / crosses / lava lamp
   background), Display (anti-aliasing, 2D/3D, max FPS, log level, language), Carousel (sort, fill with duplicates,
   open to Favorites, L2/R2 fast skip or jump by letter), Games (playtime, hidden games, save backups and trash),
-  Audio (Master / Music / Effects, background music, random mode, track list, mute all), Controls.
+  Audio (Master / Music / Effects, background music, random mode, track list, mute all), Controls, **System**
+  (start with KoukiOS or Puppy, DS emulator, date and time, time zone), About (name, author, where the licenses are).
+- **Power menu** with a short tap on the power button: power off, restart, classic menu. Another tap closes it.
 - **Inspect (X):** material and colour of the media, **Favorite** (its own platform) and **Hide game**, playtime and
   the game's description from `gamelist.xml`.
 - **Background music:** MP3/WAV files in `koukios/background-menu`, played in order and looped (off by default).
 - **Languages:** English, Português (Brasil), Español, switched live (`frontend/assets/lang/*.json`).
 - **Reads what ES already uses:** `es_systems.cfg`, `gamelist.xml` and `emuelec.conf` (including the per-game core),
   or `apps.puppy` on the full KoukiOS.
-- **Light:** ~190 KB binary, no engine, renders only when something moves; a per-stage frame budget is in
-  [docs/DECISIONS.md](docs/DECISIONS.md).
+- **Light:** ~200 KB binary, no engine, renders only when something moves; a per-stage frame budget is in
+  [docs/DECISIONS.md](docs/DECISIONS.md). The panel runs at 56 Hz, so ~55 FPS is the ceiling (the FPS line shows
+  `fps/Hz`). A normal session writes about 430 bytes to the card.
 
 ## The device
 
@@ -50,36 +55,67 @@ The GA36-MB V1.2 **is not an RK3326**, despite what the system says. It is an **
 
 You need the factory image of **your** card (`.img`). This repository does **not** distribute firmware or ROMs.
 
-### With KoukiOS Studio (recommended)
+### With KoukiOS Manager (recommended)
 
-Download `KoukiOS.exe` from *Releases*: a single program, no installation, runs on any Windows 10/11 and carries
-KoukiOS inside. (The Studio's interface is still in Portuguese.)
+Download `KoukiOS-Manager.exe` from *Releases*: one portable program, nothing to install (it uses the .NET Framework
+that comes with Windows 10/11), in English, Portuguese and Spanish, with KoukiOS inside. It asks for administrator
+only at the moment of writing a card (a separate helper process); everything else runs as a normal user.
 
-1. **Tab 1 — Create card:** pick the factory image and the card (**any size**). It writes the system, checks it by
-   SHA-256, creates the ROMS partition (FAT32, up to 32 GB), puts the factory structure back (folders, themes, BIOS,
-   gamelists; factory ROMs are optional) and installs KoukiOS. It asks for administrator only here and requires typing
-   `GRAVAR <n>` before erasing the card.
-2. **Tab 4 — ROMs:** drop ROMs or mixed folders; each file goes to its console's folder by extension.
-3. **Tab 3 — Labels:** downloads covers from libretro-thumbnails and builds the cartridge images.
-4. Eject the card. On the device: power on, wait for EmulationStation, power off and on again.
+- **Installation:** three card types, each saying which image it uses: *Original* (your factory image), *Original +
+  KoukiOS* (the same image, KoukiOS on the ROMS partition) and *KoukiOS complete* (the goodluckOS 0.0.1 Rhododendron
+  image for the GA36-MB / A33, turned into KoukiOS while written: name, logos, USB name, volume keys and clock, each
+  file checked by SHA-256). It writes the system, creates the ROMS/HOME partition (FAT32, up to 32 GB), puts the
+  factory structure back and installs KoukiOS. Before erasing it shows a summary and you type the card's name.
+  Below: KoukiOS on the card plugged in (install/update, on/off, update the card's system, uninstall, device log).
+- **ROMs:** drop files (or click); each goes to its console's folder by extension (a .zip asks which console).
+  Filter by console; right click sends to the Recycle Bin. Thousands of files stay smooth (virtualized list).
+- **Covers:** every game's label as the carousel shows it; fetch all automatically (libretro-thumbnails), or change
+  one: fuzzy search with Portuguese/Spanish names ("Esmeralda" finds "Emerald"), identify by the ROM itself (header and
+  CRC32 against the No-Intro list), preview, or an image from the PC with the crop you choose. Never stretched.
+- **Saves:** PC on one side, card on the other: send/bring (always a copy), convert `.srm` ↔ `.sav` ↔ `.dsv`
+  (DraStic/DeSmuME footer), full backup and restore. A save replaced on the card goes to its trash.
+- **Settings:** your device (recorded by KoukiOS on the card) and each emulator classed LIGHT / MEDIUM / HEAVY for it.
+  Profiles *Smooth*, *Balanced*, *Quality* write real core options and RetroArch overrides (KoukiOS complete);
+  the card's own files are backed up first and *Restore selected* puts them back exactly. Also: DS emulator, start
+  with KoukiOS/Puppy, and copying DraStic from your own factory image (never distributed).
+- **Diagnostics:** reads the card's logs and explains failures in plain words (missing BIOS, damaged emulator, DS
+  crash, out of memory...) with a one-click fix where one exists.
 
-**Tab 2** shows whether KoukiOS is active, turns it on/off, updates, uninstalls and opens the device log.
-**Tab 5** manages saves (backup to the PC, trash, restore).
+![KoukiOS Manager](docs/img/manager/1_install_selected_en.png)
+
+More screenshots, in the three languages: [docs/img/manager](docs/img/manager).
 
 ### KoukiOS (full system, goodluckOS base)
 
 1. Download the goodluckOS image for the GA36-MB / A33 from its project page (it is not redistributed here).
-2. In KoukiOS Studio, **tab 1**: pick that image. The Studio turns it into KoukiOS while writing: name, logos, first
-   setup screen, USB/MTP name and boot screen (same-size files only, each checked by SHA-256; with another goodluckOS
-   version the brand is not applied and it warns). Then it grows the HOME partition to the card's size (up to 32 GB),
-   copies its content and installs KoukiOS there. Nothing in the system partition is changed.
-3. ROMs go to `roms\<console>` (tab 4 already uses goodluckOS names: `genesis`, `sms`, `gg`...); DS in `roms\nds`.
+2. In KoukiOS Manager, **Installation > KoukiOS complete**: pick that image and the card.
+3. ROMs go to `roms\<console>` (the ROMs tab already uses goodluckOS names: `genesis`, `sms`, `gg`...); DS in `roms\nds`.
 4. Power on: KoukiOS opens directly. **START** opens Puppy (the original launcher), whose **KoukiOS** entry goes back
-   to the carousel. Uninstalling in tab 2 restores the original `launcher.sh` and `apps.puppy` at once.
+   to the carousel. Uninstalling restores the original `launcher.sh` and `apps.puppy` at once.
 
-DS uses the **desmume2015** core (GPL-2.0), the only open source DS core with a recompiler (JIT) for 32-bit ARM, built
-by `system/ds/build_desmume.py`. Its options (frameskip 1, simple timing) live in
-`.config/retroarch/config/DeSmuME 2015/` and are not overwritten once you change them.
+On the full KoukiOS:
+
+- **Volume:** 0% really mutes (the amplifier is turned off too: no hiss), and the level is kept across power-offs
+  (50% after installing).
+- **Clock:** the time is saved and comes back at power-on (the board does not keep it); set the date, time and time
+  zone in Settings > System; with a network it syncs by itself.
+- **Start with:** KoukiOS (default) or Puppy. Holding **B** at power-on always opens Puppy, and an empty
+  `koukios/DISABLED` file turns KoukiOS off.
+- **Apps (B):** Puppy's own applications (System Settings, RetroArch...). Puppy itself is in the power menu.
+- Cards written before these changes get the system part (volume keys, clock) with **Installation > Update the card's
+  system** in the Manager, without erasing anything.
+
+**Nintendo DS**, chosen in Settings > System:
+
+- **DSperate fast** (default): GPL-3.0, ARM → ARMv7 recompiler, no BIOS needed, built with GCC 14.2 (NEON + JIT) by
+  `system/ds/build_dsperate.py --gcc`.
+- **DSperate safe:** a build without NEON kernels, for games that crash on the fast one.
+- **DraStic:** proprietary, never distributed here. The Manager can copy it from **your own** factory image to your
+  card; until then the menu says it is not on the card.
+
+**SELECT+START** quits a DS game, **SELECT+X** opens DSperate's menu, **R2** changes the layout, **L2** swaps the
+screens (`.config/dsperate/dsperate.ini`). Without DSperate, KoukiOS falls back to RetroArch with the **desmume2015**
+core (GPL-2.0), built by `system/ds/build_desmume.py`.
 
 ### Manually
 
@@ -107,12 +143,13 @@ Your own images win: `koukios\labels_manual\<system>\<ROM file name without exte
 | A | play |
 | X | Inspect (material, colour, favorite, hide, game info) |
 | Y | Settings |
-| B | Apps (classic menu) |
+| B | Apps (EmulationStation; on the full KoukiOS, Puppy's applications) |
 | SELECT | random game |
 | START | EmulationStation (on the full KoukiOS, Puppy) |
 | left stick / right stick | zoom / rotate the media (comes back when released) |
-| short tap on power | power menu (power off, restart, classic menu) |
+| short tap on power | power menu (power off, restart, classic menu); another tap closes it |
 | hold **B** at power-on | skip KoukiOS and open ES (or Puppy) |
+| volume keys | volume; 0% is real silence and the level is kept (full KoukiOS) |
 
 ## Build (Windows)
 
@@ -123,8 +160,14 @@ sh frontend/build.sh desktop      # PC version (GLES 2.0)
 sh frontend/build.sh installer    # ARM binaries + installer/card/ and installer/card_goodluck/
 git clone https://github.com/libretro/desmume2015   # DS core (tested at commit 422b688)
 python system/ds/build_desmume.py desmume2015       # system/ds/build/desmume2015_libretro.so (before the installer)
-python windows/app/build_exe.py   # KoukiOS.exe (needs the .NET SDK; builds against Windows' own .NET Framework)
+python system/ds/build_dsperate.py --gcc            # DSperate (fast); without --gcc: the safe build
+python windows/app/build_exe.py   # KoukiOS-Manager.exe (needs the .NET SDK; builds against Windows' own .NET Framework)
 ```
+
+- Public build by default (Log Basic, no FPS line); `KOUKI_DEBUG=1 sh frontend/build.sh installer` makes the test
+  build (Log Complete, FPS line, version `-debug`).
+- Manager tests: `dotnet run -c Release` in `windows/manager/tests` with a card folder, the extracted goodluckOS
+  rootfs and the Manager exe; card logic tests in `windows/app/testes`; launch tests: `frontend/tools/test_ds_psp.py`.
 
 - `extract_original.py` needs `PySquashfsImage`, `lzallright` and `ext4` (`pip install`). It only reads the image.
   The device build links against the libraries extracted from it (SDL 2.0.9, libMali), which cannot be redistributed.
@@ -142,12 +185,13 @@ python windows/app/build_exe.py   # KoukiOS.exe (needs the .NET SDK; builds agai
 | `frontend/assets` | `.mesh` media, font and icon atlases, the system → media map, `lang/*.json` |
 | `installer` | `koukios.sh` (carousel → game → carousel loop), `goodluck/` (launcher, `power.sh`, `apps.puppy`) and notes |
 | `system` | factory image extraction (read-only), DS core build, KoukiOS brand patch, boot cat |
-| `windows` | KoukiOS Studio (`app/`, C# .NET Framework 4.8) and the scripts that write the card and copy the factory structure |
+| `windows` | KoukiOS Manager (`manager/`: the window; `app/`: the card logic it compiles in, C# .NET Framework 4.8) and the scripts that write the card |
 | `docs` | device, design, Cartouche port, decisions and frame budget, audit, device test list |
 
 ## Credits
 
-See [CREDITS.md](CREDITS.md). The 3D media and the carousel's rhythm are ported from **Cartouche** (GPL-3.0), so
-KoukiOS is distributed under the **GPL-3.0** ([LICENSE](LICENSE)).
+See [CREDITS.md](CREDITS.md) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); the license texts are in
+[licenses/](licenses) (and on the card, `koukios/licenses`). The 3D media and the carousel's rhythm are ported from
+**Cartouche** (GPL-3.0), so KoukiOS is distributed under the **GPL-3.0** ([LICENSE](LICENSE)).
 
 A personal project, not affiliated with the device makers or the console brands.

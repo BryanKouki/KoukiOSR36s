@@ -1,3 +1,4 @@
+#define _DEFAULT_SOURCE /* setenv/tzset with -std=c11 */
 #include "menu.h"
 #include "view.h"
 #include "lang.h"
@@ -8,7 +9,9 @@
 #include <SDL.h>
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 Config cfg;
 static char cfg_path[512];
@@ -83,8 +86,15 @@ void cfg_load(const char *data_dir)
     snprintf(cfg_path, sizeof cfg_path, "%s/config.txt", data_dir);
     memset(&cfg, 0, sizeof cfg);
     cfg.volume = 6;
-    cfg.lang = LANG_PT_BR;
-    cfg.log = 2; /* test build: Complete; the final one uses 1 (Basic) */
+    { /* the system's language (LANG, e.g. pt_BR.UTF-8); KoukiOS Studio also writes "lang" from Windows at install */
+        const char *l = getenv("LANG");
+        cfg.lang = l && !strncmp(l, "pt", 2) ? LANG_PT_BR : l && !strncmp(l, "es", 2) ? LANG_ES : LANG_EN;
+    }
+#ifdef KOUKI_DEBUG
+    cfg.log = 2; /* test build: Complete (FPS line on screen, every button in the log) */
+#else
+    cfg.log = 1; /* public build: Basic (errors and events only, no FPS line) */
+#endif
     cfg.dark = 1;
     cfg.aa = AA_PIXEL3;
     cfg.grad_auto = 1;
@@ -128,6 +138,11 @@ void cfg_load(const char *data_dir)
         else if (sscanf(l, "shuffle %d", &v) == 1) cfg.shuffle = v != 0;
         else if (sscanf(l, "mute_all %d", &v) == 1) cfg.mute_all = v != 0;
         else if (sscanf(l, "master %d", &v) == 1) cfg.master = lim(v, 0, 10);
+        else if (sscanf(l, "start_with %d", &v) == 1) cfg.start_with = v != 0;
+        else if (sscanf(l, "ds_emu %d", &v) == 1) cfg.ds_emu = lim(v, 0, NDS_EMU - 1);
+        else if (sscanf(l, "tz %63s", name) == 1) {
+            for (int k = 0; k < NTZ; k++) if (!strcmp(name, TZ_NAMES[k])) cfg.tz = k;
+        }
         else if (!strncmp(l, "track_off ", 10)) { /* a file name may have spaces: the rest of the line */
             l[strcspn(l, "\r\n")] = 0;
             snd_track_off(l + 10);
@@ -162,7 +177,7 @@ void cfg_save(void)
                "music %d\nmusic_vol %d\nshuffle %d\nmute_all %d\n",
             cfg.sort, cfg.fill_dup, cfg.open_fav, cfg.fast_skip, cfg.jump_letter, cfg.track_play, cfg.max_fps30,
             cfg.music, cfg.music_vol, cfg.shuffle, cfg.mute_all);
-    fprintf(f, "master %d\n", cfg.master);
+    fprintf(f, "master %d\nstart_with %d\nds_emu %d\ntz %s\n", cfg.master, cfg.start_with, cfg.ds_emu, TZ_NAMES[cfg.tz]);
     for (int i = 0; i < snd_off_count(); i++)
         if (snd_off_name(i)[0]) fprintf(f, "track_off %s\n", snd_off_name(i));
     for (int s = 0; s < nsystems; s++)
@@ -175,12 +190,39 @@ void cfg_save(void)
 
 /* ---------- tab items: the same array is used to draw and to navigate ---------- */
 /* same order as Socket; no RomM, Feedback or Dual Screen (the R36S has no network and no second screen) */
-enum { TAB_PLATFORMS, TAB_APPEARANCE, TAB_DISPLAY, TAB_CAROUSEL, TAB_GAMES, TAB_AUDIO, TAB_CONTROLS, TAB_ABOUT, NTABS };
+enum { TAB_PLATFORMS, TAB_APPEARANCE, TAB_DISPLAY, TAB_CAROUSEL, TAB_GAMES, TAB_AUDIO, TAB_CONTROLS, TAB_SYSTEM, TAB_ABOUT, NTABS };
 static const char *const TABS[NTABS] = {"settings.tab.platforms", "settings.tab.appearance", "settings.tab.display", "settings.tab.carousel",
-                                        "settings.tab.games", "settings.tab.audio", "settings.tab.controls", "settings.tab.about"};
-static const int TAB_ICONS[NTABS] = {ICO_JOYSTICK, ICO_BRUSH, ICO_MONITOR, ICO_CAROUSEL, ICO_FLOPPY, ICO_SOUND, ICO_GAMEPAD, ICO_INFO};
+                                        "settings.tab.games", "settings.tab.audio", "settings.tab.controls", "settings.tab.system",
+                                        "settings.tab.about"};
+static const int TAB_ICONS[NTABS] = {ICO_JOYSTICK, ICO_BRUSH, ICO_MONITOR, ICO_CAROUSEL, ICO_FLOPPY, ICO_SOUND, ICO_GAMEPAD, ICO_POWER, ICO_INFO};
+/* zoneinfo names (goodluckOS has /usr/share/zoneinfo); the list fits one modal */
+const char *const TZ_NAMES[NTZ] = {"UTC", "America/Sao_Paulo", "America/Manaus", "America/Argentina/Buenos_Aires", "America/Mexico_City",
+                                   "America/New_York", "America/Los_Angeles", "Europe/Lisbon", "Europe/Madrid"};
+static const char *const DS_NAMES[NDS_EMU] = {"ds.fast", "ds.safe", "ds.drastic"};
 
-enum { MOD_NONE, MOD_MATERIAL, MOD_PALETTE, MOD_RENDER, MOD_PATTERN, MOD_GRAD, MOD_AA, MOD_SAVE, MOD_TRASH, MOD_CONFIRM, MOD_LOG, MOD_LANG, MOD_SORT, MOD_FPS };
+/* DraStic is the user's own copy (KoukiOS Manager copies it from their factory image to <data>/drastic): without it
+ * ds.sh can only run DSperate, so the menu says so instead of accepting a choice that would not be used */
+static int drastic_present(void)
+{
+    char p[600];
+    size_t n = strlen(cfg_path) >= 11 ? strlen(cfg_path) - 11 : 0; /* <data>/config.txt -> <data> */
+    snprintf(p, sizeof p, "%.*s/drastic/drastic", (int)n, cfg_path);
+    FILE *f = fopen(p, "rb");
+    if (f) fclose(f);
+    return f != NULL;
+}
+static const char *ds_name(int i) { return i == DS_DRASTIC && !drastic_present() ? T("ds.drastic_missing") : T(DS_NAMES[i]); }
+
+void tz_apply(void)
+{
+#ifndef _WIN32
+    setenv("TZ", TZ_NAMES[cfg.tz], 1);
+    tzset();
+#endif
+}
+
+enum { MOD_NONE, MOD_MATERIAL, MOD_PALETTE, MOD_RENDER, MOD_PATTERN, MOD_GRAD, MOD_AA, MOD_SAVE, MOD_TRASH, MOD_CONFIRM, MOD_LOG, MOD_LANG, MOD_SORT, MOD_FPS,
+       MOD_START, MOD_DSEMU, MOD_TZ, MOD_CLOCK };
 enum { IT_LIST, IT_TOGGLE, IT_SLIDER, IT_SYSTEM, IT_SAVE, IT_BUTTON, IT_HIDDEN, IT_TRACK, IT_INFO };
 typedef struct {
     int kind, icon, modal, idx;
@@ -192,6 +234,7 @@ typedef struct {
 static Item items[MAX_ITEMS];
 
 static int screen, closing, target_game, tab = TAB_APPEARANCE, column, focus, modal, modal_foco, modal_n, cur_novo, saves_loaded, quit_req;
+static int clk[5], clk_field, app_pending = -1, app_top; /* date/time being edited (local): year month day hour minute */
 static int vol_sis = -1, power_pending, power_choice, modal_idx, view_changed; /* mixer volume (-1 = no mixer); power menu */
 static float openness, openness_v, scroll, scroll_v, scroll_target;
 static char desc[1200]; /* gamelist <desc> of the game in Inspect */
@@ -295,6 +338,28 @@ static int build_items(void)
         it->var = &cfg.sens; it->min = 50; it->max = 200; it->step = 10; it->fmt = 2;
         it = new_item(&n, IT_SLIDER, -1, T("settings.stick_deadzone"));
         it->var = &cfg.deadzone; it->min = 5; it->max = 40; it->step = 5; it->fmt = 2;
+    } else if (tab == TAB_SYSTEM) {
+        if (lib_goodluck) { /* full KoukiOS: what opens at power-on */
+            it = new_item(&n, IT_LIST, ICO_RESTART, T("settings.start_with"));
+            snprintf(it->value, sizeof it->value, "%s", cfg.start_with ? "Puppy" : "KoukiOS");
+            it->modal = MOD_START;
+        }
+        it = new_item(&n, IT_LIST, ICO_GAMEPAD, T("settings.ds_emu"));
+        snprintf(it->value, sizeof it->value, "%s", ds_name(cfg.ds_emu));
+        it->modal = MOD_DSEMU;
+        if (!drastic_present()) new_item(&n, IT_INFO, -1, T("system.drastic_hint"));
+        it = new_item(&n, IT_LIST, ICO_CHART, T("settings.datetime"));
+        time_t now = time(NULL);
+        struct tm *lt = localtime(&now);
+        if (lt) strftime(it->value, sizeof it->value, "%Y-%m-%d %H:%M", lt);
+        it->modal = MOD_CLOCK;
+        it = new_item(&n, IT_LIST, ICO_INFO, T("settings.timezone"));
+        snprintf(it->value, sizeof it->value, "%s", TZ_NAMES[cfg.tz]);
+        it->modal = MOD_TZ;
+        if (lib_goodluck) { /* how to come back, and the recovery that always works */
+            new_item(&n, IT_INFO, -1, T("system.start_hint1"));
+            new_item(&n, IT_INFO, -1, T("system.start_hint2"));
+        }
     } else if (tab == TAB_GAMES) {
         if (!saves_loaded) { saves_list(); saves_loaded = 1; }
         it = new_item(&n, IT_TOGGLE, -1, T("settings.track_play"));
@@ -336,6 +401,13 @@ int menu_view_changed(void)
     return v;
 }
 
+int menu_app(void)
+{
+    int a = app_pending;
+    app_pending = -1;
+    return a;
+}
+
 int menu_power(void)
 {
     int e = power_pending;
@@ -359,13 +431,21 @@ void menu_open(int t, int game)
 
 static void open_modal(int id, int n, int selected)
 {
+    if (id == MOD_CLOCK) { /* starts on the current local time */
+        time_t now = time(NULL);
+        struct tm *t = localtime(&now);
+        int y = t ? t->tm_year + 1900 : 2026;
+        clk[0] = y < 2020 ? 2026 : y; clk[1] = t ? t->tm_mon + 1 : 1; clk[2] = t ? t->tm_mday : 1;
+        clk[3] = t ? t->tm_hour : 12; clk[4] = t ? t->tm_min : 0;
+        clk_field = 0;
+    }
     modal = id;
     modal_n = n;
     modal_foco = selected < 0 ? 0 : selected;
     snd_play(SND_OPEN);
 }
 
-static int modal_count(int id) { return id == MOD_SORT ? NSORTS : id == MOD_FPS ? 2 : id == MOD_PATTERN ? 3 : id == MOD_LANG ? LANG_COUNT : id == MOD_LOG ? 3 : id == MOD_MATERIAL ? NMATS : id == MOD_PALETTE ? NPALETTES : id == MOD_AA ? NAA : id == MOD_TRASH ? 1 : 2; }
+static int modal_count(int id) { return id == MOD_DSEMU ? NDS_EMU : id == MOD_TZ ? NTZ : id == MOD_CLOCK ? 1 : id == MOD_SORT ? NSORTS : id == MOD_FPS ? 2 : id == MOD_PATTERN ? 3 : id == MOD_LANG ? LANG_COUNT : id == MOD_LOG ? 3 : id == MOD_MATERIAL ? NMATS : id == MOD_PALETTE ? NPALETTES : id == MOD_AA ? NAA : id == MOD_TRASH ? 1 : 2; }
 
 static int modal_selected(void)
 {
@@ -380,6 +460,9 @@ static int modal_selected(void)
     case MOD_LANG: return cfg.lang;
     case MOD_SORT: return cfg.sort;
     case MOD_FPS: return cfg.max_fps30;
+    case MOD_START: return cfg.start_with;
+    case MOD_DSEMU: return cfg.ds_emu;
+    case MOD_TZ: return cfg.tz;
     default: return -1;
     }
 }
@@ -393,6 +476,9 @@ static const char *modal_item(int i)
     case MOD_PATTERN: return i == 2 ? T("pattern.lava") : i ? T("pattern.crosses") : T("pattern.dots");
     case MOD_SORT: return T(SORT_NAMES[i]);
     case MOD_FPS: return i ? T("fps.30") : T("fps.60");
+    case MOD_START: return i ? T("start.puppy") : T("start.koukios");
+    case MOD_DSEMU: return ds_name(i);
+    case MOD_TZ: return TZ_NAMES[i];
     case MOD_GRAD: return i ? T("gradient.auto") : T("gradient.palette");
     case MOD_AA: return T(AA_NAMES[i]);
     case MOD_LOG: return T(LOG_NAMES[i]);
@@ -409,6 +495,28 @@ void menu_button(int bt)
 {
     if (!screen || closing) return;
     int f0 = focus, a0 = tab, c0 = column, m0 = modal_foco;
+    if (modal == MOD_CLOCK) { /* date and time: left/right pick the field, up/down change it, A sets the clock */
+        static const int LO[5] = {2020, 1, 1, 0, 0}, HI[5] = {2099, 12, 31, 23, 59};
+        if (bt == BT_LEFT && clk_field > 0) clk_field--;
+        else if (bt == BT_RIGHT && clk_field < 4) clk_field++;
+        else if (bt == BT_UP || bt == BT_DOWN) {
+            int *v = &clk[clk_field], d = bt == BT_UP ? 1 : -1;
+            *v = *v + d > HI[clk_field] ? LO[clk_field] : *v + d < LO[clk_field] ? HI[clk_field] : *v + d;
+        } else if (bt == BT_B) { modal = 0; snd_play(SND_BACK); return; }
+        else if (bt == BT_A) {
+            struct tm t;
+            memset(&t, 0, sizeof t);
+            t.tm_year = clk[0] - 1900; t.tm_mon = clk[1] - 1; t.tm_mday = clk[2]; t.tm_hour = clk[3]; t.tm_min = clk[4];
+            t.tm_isdst = -1;
+            time_t utc = mktime(&t); /* local (TZ of the setting) -> UTC; 31 Feb becomes 3 Mar, as a calendar would */
+            int r = utc == (time_t)-1 || clock_set((long long)utc) != 0;
+            modal = 0;
+            snd_play(r ? SND_ERROR : SND_CONFIRM);
+            return;
+        }
+        snd_play(SND_NAVIGATE);
+        return;
+    }
     if (modal) {
         if (bt == BT_UP && modal_foco > 0) modal_foco--;
         else if (bt == BT_DOWN && modal_foco < modal_n - 1) modal_foco++;
@@ -426,6 +534,9 @@ void menu_button(int bt)
             case MOD_LANG: cfg.lang = modal_foco; lang_set(cfg.lang); break; /* applies immediately */
             case MOD_SORT: cfg.sort = modal_foco; view_changed = 1; break;
             case MOD_FPS: cfg.max_fps30 = modal_foco; break;
+            case MOD_START: cfg.start_with = modal_foco; break;
+            case MOD_DSEMU: if (modal_foco == DS_DRASTIC && !drastic_present()) r = 1; else cfg.ds_emu = modal_foco; break; /* not on the card: refused (error sound) */
+            case MOD_TZ: cfg.tz = modal_foco; tz_apply(); break;
             case MOD_SAVE: r = modal_foco == 0 ? saves_backup(sv) : saves_to_trash(sv); break;
             case MOD_TRASH: r = saves_restore(sv); break;
             case MOD_CONFIRM: /* defaults to Cancel; only "Yes" powers off/restarts */
@@ -439,8 +550,16 @@ void menu_button(int bt)
         return;
     }
     if (bt == BT_B) { close_menu(); return; }
-    if (screen == SCREEN_APPS) {
-        if (bt == BT_A) { quit_req = 1; close_menu(); }
+    if (screen == SCREEN_APPS) { /* goodluckOS: Puppy's applications (Puppy itself is in the power menu); factory: ES */
+        int n = lib_goodluck ? lib_napps : 1;
+        if (bt == BT_UP && focus > 0) focus--;
+        else if (bt == BT_DOWN && focus < n - 1) focus++;
+        else if (bt == BT_A && n) {
+            if (lib_goodluck) app_pending = focus;
+            else quit_req = 1;
+            close_menu();
+        }
+        if (focus != f0) snd_play(SND_NAVIGATE);
         return;
     }
     if (screen == SCREEN_POWER) { /* Power off, Restart, Classic menu, Cancel */
@@ -676,13 +795,10 @@ static void draw_item(const Item *it, float x, float y, float w, float a, int fo
 static void draw_about(float x, float y, float a)
 {
     static const char *const L[] = {
-        "KoukiOS 0.1.0", "", "about.1", "about.2", "about.3", "about.4", "about.5", "", "about.6", "about.7",
+        "KoukiOS 0.1.0", "", "about.1", "about.2", "", "about.author", "", "about.licenses",
     };
     PanelColors c = panel_colors();
-    char txt[96];
     for (int i = 0; i < (int)(sizeof L / sizeof L[0]); i++) ui_text(x + 4, y + 8 + (float)i * 26, T(L[i]), ca(c.text, a));
-    snprintf(txt, sizeof txt, T("about.count"), ngames, nsystems, lib_goodluck ? "" : T("about.factory"));
-    ui_text(x + 4, y + 8 + 11 * 26, txt, ca(c.soft, a));
 }
 
 static void draw_settings(int w, int h, float ab)
@@ -839,25 +955,64 @@ static void draw_power(int w, int h, float ab)
 static void draw_apps(int w, int h, float ab)
 {
     PanelColors c = panel_colors();
-    float mw = 340, mh = 44 + 40 + 48, mx = ((float)w - mw) * 0.5f, my = ((float)h - mh) * 0.5f + (1 - ab) * 20;
+    int n = lib_goodluck ? lib_napps : 1, rows = n < 7 ? (n ? n : 1) : 7; /* 7 rows fit; the list scrolls with the focus */
+    if (focus < app_top) app_top = focus;
+    if (focus >= app_top + rows) app_top = focus - rows + 1;
+    float mw = 360, mh = 44 + (float)rows * 40 + 48, mx = ((float)w - mw) * 0.5f, my = ((float)h - mh) * 0.5f + (1 - ab) * 20;
+    char txt[64];
     ofx = 0;
     ofy = (1 - ab) * 20;
     ui_box(0, 0, (float)w, (float)h, 0, ca(0x000000, 0.35f * ab));
     ui_box(mx, my, mw, mh, 14, ca(c.panel, ab));
     ui_box(mx + 8, my + 8, mw - 16, 26, 6, ca(c.line, ab));
     center_text(mx, mw, my + 11, T("apps.title"), ca(c.text, ab));
-    ui_box(mx + 8, my + 44, mw - 16, 34, 6, ca(c.line, ab));
-    ui_icon(mx + 18, my + 53, ICO_GAMEPAD, ca(c.text, ab));
-    ui_text(mx + 44, my + 51, lib_goodluck ? T("power.classic_menu") : "EmulationStation", ca(c.text, ab));
-    focus_on(mx + 5, my + 41, mw - 10, 40);
+    if (!n) center_text(mx, mw, my + 51, T("apps.none"), ca(c.soft, ab));
+    for (int r = 0; r < rows && app_top + r < n; r++) {
+        int i = app_top + r;
+        float y = my + 44 + (float)r * 40;
+        ui_box(mx + 8, y, mw - 16, 34, 6, ca(c.line, ab));
+        ui_icon(mx + 18, y + 9, ICO_GAMEPAD, ca(c.text, ab));
+        ui_truncate(txt, lib_goodluck ? lib_apps[i].name : "EmulationStation", 26);
+        ui_text(mx + 44, y + 7, txt, ca(c.text, ab));
+        if (i == focus) focus_on(mx + 5, y - 3, mw - 10, 40);
+    }
     draw_close_button(mx + 8, my + mh - 42, mw - 16, ab);
+}
+
+static void draw_clock(int w, int h)
+{
+    PanelColors c = panel_colors();
+    float mw = 380, mh = 44 + 70 + 30 + 50, mx = ((float)w - mw) * 0.5f, my = ((float)h - mh) * 0.5f;
+    char txt[16];
+    ui_box(0, 0, (float)w, (float)h, 0, ca(0x000000, 0.35f));
+    ui_box(mx, my, mw, mh, 14, ca(c.panel, 1));
+    ui_box(mx + 8, my + 8, mw - 16, 26, 6, ca(c.line, 1));
+    center_text(mx, mw, my + 11, T("settings.datetime"), ca(c.text, 1));
+    static const float FW[5] = {74, 46, 46, 46, 46}; /* YYYY - MM - DD   HH : MM */
+    static const char *const SEP[5] = {"-", "-", "", ":", ""};
+    float x = mx + 26, y = my + 54;
+    for (int i = 0; i < 5; i++) {
+        snprintf(txt, sizeof txt, i ? "%02d" : "%04d", clk[i]);
+        ui_box(x, y, FW[i], 40, 8, ca(i == clk_field ? c.sel : c.line, 1));
+        center_text(x, FW[i], y + 11, txt, ca(c.text, 1));
+        if (i == clk_field) focus_on(x - 3, y - 3, FW[i] + 6, 46);
+        x += FW[i];
+        center_text(x, i == 2 ? 30 : 14, y + 11, SEP[i], ca(c.soft, 1));
+        x += i == 2 ? 30 : 14;
+    }
+    ui_font(FONT_S);
+    center_text(mx, mw, my + 108, T("clock.hint"), ca(c.soft, 1));
+    ui_font(FONT_L);
+    draw_close_button(mx + 8, my + mh - 42, mw - 16, 1);
 }
 
 static void draw_modal(int w, int h)
 {
     static const char *const MODAL_TITLES[] = {"", "custom.material", "settings.palette", "settings.render_mode", "settings.bg_pattern",
                                       "settings.bg_gradient", "settings.antialias", "modal.save", "modal.trash",
-                                      "modal.confirm", "settings.log", "settings.language", "settings.sort", "settings.max_fps"};
+                                      "modal.confirm", "settings.log", "settings.language", "settings.sort", "settings.max_fps",
+                                      "settings.start_with", "settings.ds_emu", "settings.timezone", "settings.datetime"};
+    if (modal == MOD_CLOCK) { draw_clock(w, h); return; }
     PanelColors c = panel_colors();
     int selected = modal_selected();
     float mw = 340, mh = 44 + (float)modal_n * 38 + 50, mx = ((float)w - mw) * 0.5f, my = ((float)h - mh) * 0.5f;

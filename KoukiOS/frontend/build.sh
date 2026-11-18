@@ -11,10 +11,13 @@ SDL=${SDL:-"$RAIZ/ferramentas/SDL2-2.32.10/x86_64-w64-mingw32"}
 SYSROOT=${SYSROOT:-"$RAIZ/original/extraido/p7-system"}
 SRC="src/main.c src/gl.c src/png.c src/library.c src/ui.c src/menu.c src/sound.c src/saves.c src/device.c src/lang.c src/view.c"
 WARN="-std=c11 -Wall -Wextra -Werror -Wno-unused-parameter"
+# public build by default (Log Basic, FPS hidden); KOUKI_DEBUG=1 sh build.sh installer = the test build (Log Complete, FPS on).
+# The PC build is always the debug one (captures and benches read the log and the FPS line)
+[ -n "$KOUKI_DEBUG" ] && WARN="$WARN -DKOUKI_DEBUG"
 mkdir -p build
 
 desktop() {
-    "$ZIG" cc -target x86_64-windows-gnu -O2 $WARN -DKOUKI_DESKTOP -DSDL_MAIN_HANDLED -I"$SDL/include/SDL2" $SRC \
+    "$ZIG" cc -target x86_64-windows-gnu -O2 $WARN -DKOUKI_DEBUG -DKOUKI_DESKTOP -DSDL_MAIN_HANDLED -I"$SDL/include/SDL2" $SRC \
         "$SDL/lib/libSDL2.dll.a" -o build/kouki.exe
     cp -u "$SDL/bin/SDL2.dll" build/
     echo "build/kouki.exe ok"

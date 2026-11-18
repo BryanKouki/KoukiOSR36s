@@ -16,7 +16,7 @@ FRONT = os.path.dirname(HERE)
 INST = os.path.join(os.path.dirname(FRONT), "installer")
 OUTPUT = os.path.join(INST, "card")
 DROPIN = "storage/.config/system.d/emustation.service.d/koukios.conf"
-VERSION = "0.1.0"
+VERSION = "0.1.0" + ("-debug" if os.environ.get("KOUKI_DEBUG") else "")  # sh build.sh installer / KOUKI_DEBUG=1 ...
 
 CONF_ACTIVE = """# KoukiOS: carousel before EmulationStation. The '-' makes ES open even if KoukiOS fails.
 [Service]
@@ -31,6 +31,13 @@ CONF_VOL = """# KoukiOS: volume 0 is real silence (see koukios/volume.sh).
 ExecStart=
 ExecStart=/bin/bash -c 'if [ -f /storage/roms/koukios/volume.sh ]; then exec /bin/bash /storage/roms/koukios/volume.sh; else exec /usr/bin/udt_events.sh; fi'
 """
+
+
+def copy_licenses(k):
+    """koukios/licenses: the license texts and THIRD_PARTY_NOTICES.md (Settings > About points there)."""
+    kouki = os.path.dirname(INST)
+    shutil.copytree(os.path.join(kouki, "licenses"), os.path.join(k, "licenses"))
+    shutil.copy(os.path.join(kouki, "THIRD_PARTY_NOTICES.md"), os.path.join(k, "licenses"))
 
 
 def tar_with(tar_path, files):
@@ -61,6 +68,7 @@ if __name__ == "__main__":
     for f in ("font.atlas", "font_s.atlas", "icons.atlas"):
         shutil.copy(os.path.join(FRONT, "assets", f), os.path.join(k, "assets"))
     open(os.path.join(k, "VERSAO.txt"), "w", encoding="utf-8").write(VERSION + "\n")
+    copy_licenses(k)
     vol = open(os.path.join(INST, "volume.sh"), "rb").read().replace(b"\r\n", b"\n")
     open(os.path.join(k, "volume.sh"), "wb").write(vol)
     tar_with(os.path.join(OUTPUT, "backup", "ee_backup_config.tar.gz"), {DROPIN: CONF_ACTIVE, DROPIN_VOL: CONF_VOL})
@@ -79,10 +87,12 @@ if __name__ == "__main__":
         shutil.copy(os.path.join(FRONT, "assets", f), os.path.join(gk, "assets"))
     shutil.copy(os.path.join(INST, "goodluck", "icon.png"), os.path.join(gk, "assets", "icon.png"))
     open(os.path.join(gk, "VERSAO.txt"), "w", encoding="utf-8").write(VERSION + "\n")
+    copy_licenses(gk)
     for origin, dest_ in (("launcher.sh", os.path.join(G, ".local", "launcher.sh")), ("apps.puppy", os.path.join(G, "apps.puppy")),
-                            ("ds.sh", os.path.join(gk, "ds.sh")), ("power.sh", os.path.join(gk, "power.sh"))):
+                            ("ds.sh", os.path.join(gk, "ds.sh")), ("power.sh", os.path.join(gk, "power.sh")), ("v.sh", os.path.join(gk, "v.sh"))):
         data = open(os.path.join(INST, "goodluck", origin), "rb").read().replace(b"\r\n", b"\n")
         open(dest_, "wb").write(data)
+    open(os.path.join(gk, "volume"), "w", newline="\n").write("50\n")  # 50% at install; v.sh keeps the user's level from then on
     # DS: desmume2015 core built by system/ds/build_desmume.py + options for the A33 (the Studio does not overwrite the user's)
     core = os.path.join(os.path.dirname(INST), "system", "ds", "build", "desmume2015_libretro.so")
     if os.path.exists(core):
@@ -90,6 +100,22 @@ if __name__ == "__main__":
         shutil.copy(core, os.path.join(gk, "cores"))
     else:
         print("WARNING: no DS core (run KoukiOS/system/ds/build_desmume.py); the Nintendo DS system will not open games")
+    # DS, first choice: DSperate built by system/ds/build_dsperate.py, with SELECT as its hotkey modifier (the R36S has
+    # no Guide button: without dsperate.ini a DS game could not be quit). bin/dsperate = the GCC build (NEON + JIT,
+    # Settings > System > DS emulator "fast", the default); bin/dsperate-safe = the clang build without NEON kernels
+    build = os.path.join(os.path.dirname(INST), "system", "ds", "build")
+    dsp = os.path.join(build, "dsperate-gcc")
+    if os.path.exists(dsp):
+        os.makedirs(os.path.join(gk, "bin"), exist_ok=True)
+        shutil.copy(dsp, os.path.join(gk, "bin", "dsperate"))
+        if os.path.exists(os.path.join(build, "dsperate")):
+            shutil.copy(os.path.join(build, "dsperate"), os.path.join(gk, "bin", "dsperate-safe"))
+        ini = os.path.join(G, ".config", "dsperate")
+        os.makedirs(ini, exist_ok=True)
+        data = open(os.path.join(INST, "goodluck", "dsperate.ini"), "rb").read().replace(b"\r\n", b"\n")
+        open(os.path.join(ini, "dsperate.ini"), "wb").write(data)
+    else:
+        print("WARNING: no DSperate (run KoukiOS/system/ds/build_dsperate.py); DS falls back to desmume2015")
     opt = os.path.join(G, ".config", "retroarch", "config", "DeSmuME 2015")
     os.makedirs(opt, exist_ok=True)
     data = open(os.path.join(INST, "goodluck", "config_ds", "DeSmuME 2015.opt"), "rb").read().replace(b"\r\n", b"\n")

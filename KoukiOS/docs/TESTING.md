@@ -1,4 +1,27 @@
-# Roteiro de teste no aparelho (rodada 2)
+# Roteiro de teste no aparelho (rodada 3)
+
+Antes, no KoukiOS Studio com o cartão no PC:
+1. Aba 2 → **Instalar / Atualizar** (launcher, v.sh, DSperate rápido + seguro, licenças).
+2. Aba 2 → **Atualizar o sistema do cartão** (pede administrador; não apaga nada): teclas de volume e relógio.
+3. Opcional: aba 2 → **Importar DraStic da sua imagem de fábrica** (só se quiser comparar com o DraStic).
+4. Para o teste de DS: aparelho → Y → Tela → Log / Debug: **Completo**.
+Se algo cair, traga `koukios\game.log` e `koukios\koukios.log` (partição KOUKIOS).
+
+| # | Teste | Deve acontecer |
+|---|-------|----------------|
+| 1 | Mario Kart DS (150cc → copa), New Super Mario Bros., Pokémon HeartGold, ~5 min cada | Não cai. SELECT+X abre o menu do DSperate (ligue o FPS dele e anote), SELECT+START volta, R2 troca layout, L2 troca as telas |
+| 2 | Se cair: Y → Sistema → Emulador de DS: **DSperate (seguro)** e repetir; depois **DraStic** se importou | `game.log` mostra qual rodou (`run: ...`) e, se cair, o bloco `crash:` |
+| 3 | Volume: baixar até 0 | Sem chiado nenhum (amp desligado). Subir: volta sem estalo |
+| 4 | Volume em 30% → desligar → ligar | Continua em 30% |
+| 5 | Menu de energia aberto + toque no liga/desliga (1, 2 e 3 toques) | Abre / fecha / abre; o carrossel nunca reinicia |
+| 6 | Y → Sistema → Data e hora: acertar → desligar → ligar | Hora mantida (a partir da hora salva) |
+| 7 | Y → Sistema → Iniciar com: Puppy → reiniciar; no Puppy, entrada **KoukiOS** | Liga no Puppy; a entrada volta ao carrossel. Voltar para KoukiOS (padrão) |
+| 8 | B (Apps) | Lista os apps do Puppy (System Settings, RetroArch...), sem o Puppy; Puppy fica em Energia → Menu clássico |
+| 9 | Contador de FPS (Log Completo) | Mostra `55/56 fps` em verde: 56 Hz é o máximo da tela |
+| 10 | Console sem modelo 3D (ex.: Game Gear) e um Mega Drive com capa baixada | Cartão próprio com entalhe no canto; capa inteira, nunca esticada |
+| 11 | Se ainda aparecer a label de ruído | Foto + qual jogo + `koukios.log` com Log Completo (linha `labels: ...`) |
+
+# Roteiro anterior (rodada 2)
 
 Antes: **grave o cartão de novo pela aba 1** (o menu de energia e o gato novo moram na partição do sistema).
 Depois: aba 4 → **Lista para testar no aparelho** (gera `koukios\ROMS_TESTE.csv`/`.md`) e aba 3 → **Gerar labels**.
@@ -26,3 +49,21 @@ Ao terminar, traga do cartão (partição KOUKIOS): `koukios\koukios.log`, `kouk
 
 O que ainda não existe (ver o fim da conversa/`KoukiOS-completo.md`): menu de energia dentro dos jogos, teste automático
 que abre cada ROM sozinho, overlays de DS.
+
+## DS e PSP (KoukiOS completo)
+
+1. Regrave o cartão (aba 1) para levar o `kouki` e o `ds.sh` novos. Ajustes > Tela > Log / Debug: **Completo**.
+2. Abra um jogo de DS e um de PSP pelo carrossel; jogue ~10 s. Sair: DS = **SELECT+START** (SELECT+X abre o menu do
+   DSperate, onde dá para ligar o contador de FPS); PSP = menu do RetroArch.
+3. Confira se voltou ao carrossel. Repita com uma ROM no cartão de dentro e outra no TF-2.
+4. Traga `koukios/game.log`. Para cada jogo ele mostra: `check: ... -> caminho` (o programa existe?), `ls -l` da ROM e do core,
+   linhas `not found` (bibliotecas que faltam; vazio = tudo certo), a saída `--verbose` do RetroArch e
+   `exited: N after S s`. Saiu em 0-1 s = não abriu: a causa está nas linhas logo acima.
+
+## DS: o crash do Mario Kart (rodada 2)
+
+1. Atualize o cartão (aba 2, Instalar/Atualizar) e deixe Log / Debug em **Completo**.
+2. Mario Kart DS: 150cc -> escolha de copa -> uma corrida inteira (~10 min). Depois New Super Mario Bros. e Pokemon HeartGold
+   (~5 min cada). Em cada um: SELECT+X abre o menu (dá para ligar o contador de FPS), SELECT+START volta ao carrossel.
+3. Traga `koukios/game.log`. Se houver `crash:`, rode no PC: `python KoukiOS/system/ds/symbolize.py game.log`.
+4. Se ainda cair, para comparar sem recompilar: crie `koukios/dsperate_args` com `--interp` (sem o JIT) e repita a cena.

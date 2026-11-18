@@ -76,3 +76,118 @@ Ratios that matter on the device: SSAA's composition is ~4.6× Pixel 3x (it upsa
   Streamed from the card through SDL_AudioStream in the audio callback, mixed under the UI sounds; closed with the
   audio device before a game. Levels like a game: Master x Music, Master x Effects. Tracks turned off are saved as
   `track_off <file>` in config.txt.
+
+- **DS = DSperate** (beebono/DSperate, GPL-3.0), what goodluckOS adopted on main (2026-11-13; no released image has it).
+  Cross-built with zig by `system/ds/build_dsperate.py` (no cmake on Windows: it reads the CMakeLists source lists),
+  ARMv7 + NEON + the A32 JIT, linked against the image's SDL2; Wayland, Vulkan, RetroAchievements and Wi-Fi off.
+  Two GCC-only constructs are fixed in a copy at build time. SELECT is its hotkey modifier (the R36S has no Guide):
+  SELECT+START quits. `ds.sh` order: koukios/bin/dsperate, the system's dsperate, RetroArch + desmume2015.
+- **Launch script = header + body in two writes.** `cond ? "a" : "b" "c"` joins "b" and "c" before `?:`; with the log
+  on, the script lost the game command and every launch returned at once. `tools/test_ds_psp.py` runs the exact
+  script the device runs, with stand-in emulators, so this cannot come back silently.
+
+- **DSperate "safe" build (default).** First device test: Mario Kart DS opened, then SIGBUS (exit 135) after 15-48 s at
+  the 150cc -> cup transition. Upstream builds ARMv7 with GCC and tests on ARM64 only (no newer commit than 0688b41, no
+  issue about ARMv7). With clang, kernels_neon.cpp had 92 and engine2d.cpp 128 NEON accesses with alignment hints
+  (`[rN:64/128]`); a hinted access to a misaligned address is a SIGBUS on ARMv7 that the kernel cannot fix. Default build:
+  no NEON kernels (DSperate's reference C++ kernels) and `-fno-vectorize -fno-slp-vectorize` (engine2d: 128 -> 5, all
+  zero-fills of its own 16-byte-aligned arrays). `--fast` builds the first variant to compare.
+- **Crash report inside DSperate** (`system/ds/dsperate_crashlog.c`): installed before main, so DSperate's JIT handler
+  passes it every fault that is not its own; signal, si_code (misaligned vs. missing page), pc/lr, instruction, mapping.
+  `system/ds/symbolize.py game.log` turns it into a function name with `build/dsperate.debug`.
+
+## Round 3 (2026-11-18)
+
+- **Screen rate.** The R36S panel runs at 56 Hz (DRM mode 640x480@56). With vsync the carousel cannot pass ~55 FPS: the
+  "55.1" seen on the device is the ceiling, not a slowdown. The FPS line now reads `fps/Hz` from SDL's display mode and
+  is green at >= 95% of the screen's own rate (30 with Max FPS 30). Max FPS "60" is now "Screen max".
+- **DS emulator.** Three choices in Settings > System (config `ds_emu`), read by `ds.sh`: DSperate fast (GCC 14.2 Arm
+  toolchain, NEON + JIT, `koukios/bin/dsperate`, the default), DSperate safe (clang, no NEON kernels/auto-vectorization,
+  `bin/dsperate-safe`) and DraStic. The GCC build was chosen on code, not on FPS: it emits ~1500 NEON accesses with
+  alignment hints (clang safe: ~200); if the SIGBUS comes back, the crash report names the instruction and the safe build
+  is one setting away. FPS per game must be measured on the device (Log Complete: DSperate's own FPS counter via SELECT+X).
+  CPU governor and process priority need root (not available to player); frameskip goes in `koukios/dsperate_args`.
+- **DraStic.** Proprietary: never in the repository, the installer or the release. The Studio copies it only from the
+  user's own factory image (ext4 `/storage`, read-only) to the user's card, after a warning; an existing `config/` is kept.
+- **Volume.** `koukios/v.sh` replaces goodluckOS's `volstep.sh` (system patch: `volume.conf`, same length). At 0% the DAC
+  is muted AND the amp (`Speaker Switch`) is turned off, which is what removes the hiss; going up, the amp comes back
+  first (no pop) and the user's headphones mode (amp off) is restored as it was. The level lives in `koukios/volume`
+  (50 at install, never overwritten by a reinstall) and `launcher.sh` applies it once per power-on, after S40alsa.
+- **Clock.** No battery-backed clock is read at boot (logs showed 1970). fake-hwclock style: `koukios/clock` is written at
+  start (if the clock is after 2020), before a game, at power-off and every 30 min; the launcher puts it back if later.
+  Setting the time needs root: the system patch turns the duplicate `doas` rule `cmd /usr/bin/evsieve` (Puppy and
+  apps.puppy call plain `evsieve`, still allowed) into `cmd date`. With a network, the time comes from the `Date:` header
+  of a plain-HTTP captive-portal page (busybox has no ntpd and no TLS). Time zone = `TZ` for the carousel and the games.
+- **Start with.** `start_with 1` opens Puppy at power-on. Session marks in `/tmp` (RAM): `kouki_booted` (once per boot),
+  `kouki_puppy` (the user is in Puppy: a game started there returns there). Puppy's "KoukiOS" entry removes the mark.
+  B held at power-on and `koukios/DISABLED` keep working. Puppy left the Apps panel (it stays in the power menu); Apps now
+  lists Puppy's own applications (without Reboot/Power off, which are in the power menu).
+- **Labels.** Crop only when at least 70% of the picture stays; otherwise the whole cover is fitted on its border colour,
+  never stretched (a portrait Genesis/Master System box on a wide label kept only a strip before). Same rule in the Studio
+  and `pack_labels.py`. Packs are checked on load: a pack cut short is ignored and logged (the photo of a DS card full of
+  colour noise could not be reproduced with the card's packs on the PC; this rules out reading past a damaged file).
+- **Game card.** Consoles without a 3D model use our own card: light body in the media colour, the top-right corner cut,
+  a deeper lip at the bottom, the cover large and inset in a recessed frame, a 3-layer soft shadow. No Nintendo artwork.
+- **Public vs test build.** `sh build.sh installer` = public: Log Basic, no FPS line, language from Windows (Studio, first
+  install) or `LANG`. `KOUKI_DEBUG=1 sh build.sh installer` = test build (Log Complete, FPS line, version `-debug`).
+- **SD writes (public build, measured on the PC).** Browsing, opening and closing Settings and Inspect: 3 files, 429 B
+  (`clock` 12 B, `config.txt` 402 B, `state.txt` 15 B) + the launcher's 2 log lines; nothing per frame. A game adds
+  `games.txt`/`playing.txt` (playtime) and `game.log` (Basic: 2 lines, the emulator's output only on failure).
+
+## Round 4 — KoukiOS Manager (2026-11-18)
+
+**Stack, chosen by measurement** (same window: dark background, 6 buttons; open = process start to first paint,
+median of 5; memory 1.5 s after opening; this PC: Windows 10, 1366x768):
+
+| Stack | Open | Working set | Exe | Needs installing |
+|---|---|---|---|---|
+| Win32 in C (zig) | 73 ms | 8.6 MB | 216 KB | nothing |
+| **WinForms, .NET Framework 4.8, owner-drawn** | **150 ms** | **25.6 MB** | 6 KB (+ payload) | **nothing (part of Windows 10/11)** |
+| WinForms, .NET 10 | 424 ms | 39 MB | 158 KB + runtime | the .NET 10 Desktop Runtime |
+
+Rust (Slint/egui) is not installed here, so it was not measured. .NET Native AOT does not support WinForms or WPF.
+Chosen: **.NET Framework 4.8 WinForms, every control drawn by us (GDI+)**. It meets every target with room to spare,
+needs nothing installed, and compiles in the card logic already tested in the Studio (`windows/app`: writing, ext4,
+patches, labels, saves, DraStic). C would be lighter but means rewriting all of that, plus HTTPS, zip, images and WMI.
+Electron/WebView: not used.
+
+**The real Manager** (`windows/manager/tests`, 5 runs, median): opens in **~500 ms**, **~41 MB** working set
+(~28 MB private), exe **11 MB**. Almost all of the exe is the embedded KoukiOS package that it installs. The window
+code is about 3,000 lines. With **5000 ROMs** on the card, listing takes ~1.1 s on a background thread: the window
+stays responsive, and only the visible items are drawn (virtualized grid).
+
+- **Administrator only to write a disk.** The window runs as a normal user. Writing a card, or patching a written
+  card's system, starts the same exe elevated as a separate helper (`--helper <pipe> --write|--system`); the helper
+  does only that job and reports progress, log and result through a named pipe. If the elevation is refused, nothing
+  is written.
+- **Languages:** each text is written in the three languages at the place it is used, `L.S(en, pt-BR, es)`, so a
+  missing translation does not compile. Switching language is just a repaint. Messages that come from the card logic
+  shared with the Studio (`windows/app`) are still in Portuguese; they only show in the status bar.
+- **Fonts and layout are in pixels**, so the proportions hold at any Windows scaling. The window starts at the size
+  that fits the screen (1366x768 laptops included).
+- **Hardware for the estimates:** the carousel writes `koukios/device.txt` (model, SoC, cores, max MHz, RAM, GPU, screen
+  with Hz, system) only when it changes. Without that file, the Manager uses the R36S clone values and says so.
+- **Estimate:** each emulator has a cost in MHz of one Cortex-A7 core for full speed, and a factor when it uses a second
+  thread or the GPU (PSP on a Mali-400 counts x1.5). load = cost / what the device gives. Up to 0.6 is LIGHT, up to 0.95
+  MEDIUM, above that HEAVY. On the A33 (4x1.2 GHz): NES/GB/SNES/Mega Drive/PS1 are light, GBA medium, DS (DSperate
+  1.01, DeSmuME 1.54) and PSP (2.5) heavy. These are honest estimates, not FPS measurements. A HEAVY emulator always
+  gets the closest possible profile (Smooth), and the screen says it will probably stay below full speed.
+- **Profiles** write the core options (`.config/retroarch/config/<core>/<core>.opt`) and a per-core RetroArch override
+  (`<core>.cfg`); DSperate gets its `[emu]/[video]/[audio]` sections. Every key and value written exists in that core's
+  binary on goodluckOS, or in DSperate's documented ini (checked by the tests). **vsync stays off in every profile:**
+  the panel runs at 56 Hz, and vsync would hold 60 FPS games at ~55 (8% slower). Smooth = frameskip auto,
+  threaded video, more audio buffer. Balanced = frameskip only when behind. Quality = no frameskip, interframe blending
+  (GBA), integer scaling (cartridge consoles), audio low-pass, no sprite limit, lower latency. The first change of an
+  emulator copies the card's own files to `koukios/manager_backup/<id>/`; Restore puts them back byte for byte, or
+  removes ours when there was none. Profiles work on the KoukiOS complete card only: on the factory system these files
+  live in the ext4 `/storage` partition, which Windows cannot open, and the Settings tab says so.
+- **Saves:** `.srm` and `.sav` hold the same bytes for cartridge saves. `.dsv` = raw + the 122-byte DeSmuME footer.
+  "Send to the card" finds the game by name and writes the save in the format and place that card uses:
+  `saves/<core>/x.srm` on RetroArch, `roms/nds/x.sav` on DSperate, `drastic/backup/x.dsv` on DraStic. A different save
+  already there goes to `koukios/saves_trash` first. Both directions copy and never delete.
+- **Diagnostics** reads `game.log` (one block per run) and `koukios.log`. Rules: missing or damaged core (fix:
+  reinstall), missing BIOS named (fix: open the BIOS folder; BIOS files cannot be downloaded legally), DS crash
+  SIGBUS/SIGSEGV (fix: DSperate safe), out of memory, ROM refused, program not found, carousel frozen, damaged covers
+  (fix: rebuild), clock without the system update (fix: update), KoukiOS off (fix: turn on).
+- **The old Studio window** (`windows/app/Janela.cs`) is no longer released; its card logic and its tests stay in
+  `windows/app`.

@@ -6,6 +6,7 @@
  * Y = Settings, X = Inspect, B = Apps, SELECT = random (menu.c). Power button tap: power menu.
  * PC keyboard: arrows, Z/Enter = A, X/Backspace = B, C = X, V = Y, Q/W = L/R, M = SELECT, Esc = START, P = power.
  * --keys: L R U D (directions), A B X Y, S/P (next/previous system), J/K (R2/L2), E (power). */
+#define _DEFAULT_SOURCE /* sigaction() with -std=c11 */
 #include "gl.h"
 #include "device.h"
 #include "library.h"
@@ -273,10 +274,10 @@ static const char *FS_LABEL =
  * a_pos = (sx, sy, cx, cy): position = (sx*(asp-r) + cx*r, sy*(1-r) + cy*r). Disc: sx = sy = 0 and r = 1 (ring).
  * Shadow and border: the same mesh, larger (u_grow), in a flat colour (u_textured = 0). */
 static const char *VS_CARD =
-    "attribute vec4 a_pos; uniform mat4 u_mvp; uniform float u_asp, u_r, u_h, u_grow; varying vec2 v_uv;\n"
+    "attribute vec4 a_pos; uniform mat4 u_mvp; uniform float u_asp, u_r, u_h, u_grow; uniform vec2 u_off; varying vec2 v_uv;\n"
     "void main(){ vec2 p = vec2(a_pos.x*(u_asp - u_r) + a_pos.z*u_r, a_pos.y*(1.0 - u_r) + a_pos.w*u_r);\n"
     "  v_uv = vec2(p.x/u_asp*0.5 + 0.5, 0.5 - p.y*0.5);\n"
-    "  gl_Position = u_mvp*vec4(p*u_h*u_grow, 0.0, 1.0); }\n";
+    "  gl_Position = u_mvp*vec4(p*u_h*u_grow + u_off, 0.0, 1.0); }\n";
 static const char *FS_CARD =
     "uniform sampler2D u_tex; uniform lowp vec4 u_color; uniform float u_textured; varying vec2 v_uv;\n"
     "void main(){ gl_FragColor = u_textured > 0.5 ? vec4(texture2D(u_tex, v_uv).rgb, u_color.a) : u_color; }\n";
@@ -410,13 +411,24 @@ static void open_pack(const char *data_dir, int s)
     snprintf(fpath, sizeof fpath, "%s/labels/%s.pack", data_dir, systems[s].name);
     pack = fopen(fpath, "rb");
     uint32_t h[3];
-    if (!pack || fread(h, 4, 3, pack) != 3 || memcmp(h, "KLBL", 4) || h[2] > MAX_GAMES ||
+    long size = -1;
+    if (pack && !fseek(pack, 0, SEEK_END)) { size = ftell(pack); fseek(pack, 0, SEEK_SET); }
+    if (!pack || fread(h, 4, 3, pack) != 3 || memcmp(h, "KLBL", 4) || h[1] != 1 || h[2] > MAX_GAMES ||
         fread(pack_idx, 8, h[2], pack) != h[2]) {
-        if (pack) fclose(pack);
+        if (pack) { SDL_Log("labels: %s.pack is not a KLBL v1 pack, ignored", systems[s].name); fclose(pack); }
         pack = NULL;
         return;
     }
+    /* a pack cut short (card pulled while the Studio wrote it) would read past the end: only whole labels count */
+    for (uint32_t i = 0; i < h[2]; i++)
+        if (pack_idx[2 * i + 1] < 12 + 8 * h[2] || (long)pack_idx[2 * i + 1] + 128 * 128 * 2 > size) {
+            SDL_Log("labels: %s.pack is damaged (label %u outside the file), ignored: write the labels again in the Studio", systems[s].name, i);
+            fclose(pack);
+            pack = NULL;
+            return;
+        }
     pack_n = (int)h[2];
+    SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "labels: %s.pack, %d labels", systems[s].name, pack_n);
 }
 
 static GLuint label_for(int g, const char *data_dir)
@@ -502,6 +514,77 @@ static int visible_carousel(void)
     return n;
 }
 
+/* launch checks written into game.log before the game runs: is the program there, the ROM, each .so core, and does
+ * the loader find every library of the cores ("not found" lines). Answers "why did it not open" from the card alone. */
+static void launch_checks(const char *cmd, const char *rom, char *out, size_t size)
+{
+    char prog[128];
+    size_t k = 0;
+    snprintf(prog, sizeof prog, "%.*s", (int)strcspn(cmd, " "), cmd);
+    k += (size_t)snprintf(out + k, size - k, "echo \"check: %s -> $(command -v %s || echo missing)\"\nls -l '", prog, prog);
+    for (const char *p = rom; *p && k < size - 8; p++) { /* the ROM, single-quoted */
+        if (*p == '\'') { memcpy(out + k, "'\\''", 4); k += 4; }
+        else out[k++] = *p;
+    }
+    k += (size_t)snprintf(out + k, size - k, "' 2>&1\n");
+    for (const char *p = cmd; *p && k < size - 200;) { /* every word ending in .so: a core */
+        size_t n = strcspn(p, " ");
+        if (n > 3 && !strncmp(p + n - 3, ".so", 3) && !memchr(p, '\'', n))
+            k += (size_t)snprintf(out + k, size - k,
+                                  "ls -l %.*s 2>&1\n[ -x /lib/ld-linux-armhf.so.3 ] && /lib/ld-linux-armhf.so.3 --list %.*s 2>&1 | grep -i 'not found'\n",
+                                  (int)n, p, (int)n, p);
+        p += n + (p[n] == ' ');
+    }
+}
+
+/* /tmp/kouki_launch.sh (on the PC, the file in KOUKI_DRY_LAUNCH, for the tests): log header, checks, the command,
+ * exit code and run time; 0 = written */
+static int write_launch_script(const char *path, const char *cmd, int g, const char *dir)
+{
+    FILE *f = fopen(path, "w");
+    if (!f) return -1;
+    /* game output in <data>/game.log (the PC reads it); if it cannot be written, runs without a log.
+     * The command goes in a quoted heredoc: nothing in it is interpreted when logged. */
+    int ra = !strncmp(cmd, "retroarch ", 10) && cfg.log == 2; /* --verbose only in Complete */
+    static char diag[2048];
+    launch_checks(cmd, g >= 0 ? lib_str(games[g].fname) : "", diag, sizeof diag); /* g < 0: an application from Apps */
+    /* header and body in separate calls: "a ? x : y" "z" joins y and z first, which once left the command out of the
+     * script whenever the log was on (every game returned to the carousel at once) */
+    fprintf(f, cfg.log ? "#!/bin/sh\nL='%s/game.log'\n( : >>\"$L\" ) 2>/dev/null && exec >>\"$L\" 2>&1\n"
+                       : "#!/bin/sh\nL='%s/game.log'\nexec >/dev/null 2>&1\n", dir);
+    fprintf(f, "echo \"=== $(date)\"\ncat <<'KOUKI_END'\n%s\nKOUKI_END\n%sT0=$(date +%%s)\n%s%s\nrc=$?\n"
+               "echo \"exited: $rc after $(( $(date +%%s) - T0 )) s\"\n",
+            cmd, cfg.log ? diag : "", ra ? "retroarch --verbose " : "", ra ? cmd + 10 : cmd);
+    fclose(f);
+    return 0;
+}
+
+/* runs cmd (a game, g >= 0, or an application from Apps) through appd on the full KoukiOS: appd stops this launcher,
+ * runs it and reopens us afterwards. 1 = the factory system: exit with 10, koukios.sh runs the game and reopens us */
+static int run_command(const char *cmd, int g, const char *dir)
+{
+#ifdef KOUKI_DESKTOP
+    (void)cmd; (void)g; (void)dir;
+    return 0;
+#else
+    snd_close(); /* the emulator needs ALSA free */
+    clock_save();
+    if (write_launch_script("/tmp/kouki_launch.sh", cmd, g, dir) != 0) { snd_init(); return 0; }
+    if (access("/usr/local/bin/appctl", X_OK) != 0) return 1;
+    /* Exiting on our own would make appd think the launcher crashed: we wait to be stopped. Through doas, as Puppy
+     * does: without root, appctl cannot see the supervisor ("appd: daemon is not running": kill -0 from player to root
+     * gives EPERM) and the request never arrives */
+    int r = system(access("/usr/bin/doas", X_OK) == 0 ? "doas /usr/local/bin/appctl launch-application 'sh /tmp/kouki_launch.sh' 2>&1"
+                                                       : "/usr/local/bin/appctl launch-application 'sh /tmp/kouki_launch.sh' 2>&1");
+    SDL_Log("appctl launch-application: %d", r);
+    if (r == 0)
+        for (int i = 0; i < 100; i++) { SDL_Delay(100); watchdog_beat = SDL_GetTicks(); } /* the watchdog does not count this wait */
+    SDL_Log("appctl did not stop the launcher; back to the carousel");
+    snd_init();
+    return 0;
+#endif
+}
+
 /* state: last system and game, to come back to the same place after playing */
 static void save_state(const char *data_dir, int s, int pos)
 {
@@ -576,6 +659,17 @@ static float axis_used(int raw_v)
 
 int main(int argc, char **argv)
 {
+#ifndef _WIN32
+    { /* first thing: a power tap during start-up must not kill the process. sigaction, not signal(): with -std=c11
+       * glibc's signal() is one-shot (SysV), so the 2nd/3rd tap killed the carousel (exit 138) and the launcher restarted */
+        struct sigaction sa;
+        memset(&sa, 0, sizeof sa);
+        sa.sa_handler = on_usr1;
+        sa.sa_flags = SA_RESTART;
+        sigemptyset(&sa.sa_mask);
+        sigaction(SIGUSR1, &sa, NULL);
+    }
+#endif
     const char *shot = NULL, *keys = "", *dir = ".", *root = "";
     int shot_frame = 30;
     for (int i = 1; i < argc; i++) {
@@ -595,9 +689,6 @@ int main(int argc, char **argv)
         if (f) fclose(f);
     }
 
-#ifndef _WIN32
-    signal(SIGUSR1, on_usr1); /* before anything: a power tap during start-up must not kill the process */
-#endif
     SDL_LogSetOutputFunction(log_output, NULL);
     SDL_LogSetAllPriority(SDL_LOG_PRIORITY_DEBUG);
     SDL_SetMainReady();
@@ -628,6 +719,12 @@ int main(int argc, char **argv)
     SDL_GL_SwapWindow(win);
     SDL_Log("video ready in %u ms", SDL_GetTicks());
     SDL_Log("GL: %s | %s | %s", glGetString(GL_VENDOR), glGetString(GL_RENDERER), glGetString(GL_VERSION));
+    int hz = 60; /* the R36S panel runs at 56 Hz (DRM mode 640x480@56): with vsync the carousel tops out at ~55 FPS */
+    {
+        SDL_DisplayMode dm;
+        if (SDL_GetCurrentDisplayMode(0, &dm) == 0 && dm.refresh_rate > 0) hz = dm.refresh_rate;
+    }
+    SDL_Log("display: %d Hz (vsync: at most %d FPS)", hz, hz);
     /* controller: SDL GameController when there is a mapping (full KoukiOS); otherwise the raw buttons of
      * EmuELEC's micro_gamepad (es_input.cfg). Both at once would give double input. */
     SDL_Joystick *joy = NULL;
@@ -653,6 +750,11 @@ int main(int argc, char **argv)
     lang_init(dir);
     lang_set(cfg.lang);
     saves_init(dir);
+    tz_apply();
+    clock_init(dir);
+    clock_save(); /* a clock already right (set before, or by the network) is kept for the next power-on */
+    if (lib_goodluck) clock_sync_net();
+    device_record(dir, (const char *)glGetString(GL_RENDERER), W, H, hz);
 
     /* resources: all created here, nothing in the loop */
     for (int i = 0; i < NMEDIA; i++)
@@ -714,7 +816,7 @@ int main(int argc, char **argv)
     GLint up_mvp = glGetUniformLocation(p_card, "u_mvp"), up_asp = glGetUniformLocation(p_card, "u_asp");
     GLint up_r = glGetUniformLocation(p_card, "u_r"), up_h = glGetUniformLocation(p_card, "u_h");
     GLint up_grow = glGetUniformLocation(p_card, "u_grow"), up_cor = glGetUniformLocation(p_card, "u_color");
-    GLint up_textured = glGetUniformLocation(p_card, "u_textured");
+    GLint up_textured = glGetUniformLocation(p_card, "u_textured"), up_off = glGetUniformLocation(p_card, "u_off");
     glUseProgram(p_dots);
     glUniform2f(glGetUniformLocation(p_dots, "u_screen"), 2.0f / W, 2.0f / H);
     glUseProgram(p_upscale);
@@ -725,7 +827,7 @@ int main(int argc, char **argv)
     static float points[PT_COLS * PT_ROWS * 2];
     for (int j = 0; j < PT_ROWS; j++)
         for (int i = 0; i < PT_COLS; i++) { points[2 * (j * PT_COLS + i)] = (float)i; points[2 * (j * PT_COLS + i) + 1] = (float)j; }
-    GLuint vb_dots, vb_card, vb_disc;
+    GLuint vb_dots, vb_card, vb_cardn, vb_disc;
     GLuint vb_blob;
     {
         static float fan[(BLOB_SEG + 2) * 3];
@@ -743,7 +845,7 @@ int main(int argc, char **argv)
     glGenBuffers(1, &vb_dots);
     glBindBuffer(GL_ARRAY_BUFFER, vb_dots);
     glBufferData(GL_ARRAY_BUFFER, sizeof points, points, GL_STATIC_DRAW);
-    static float card[(2 + 4 * (CARD_SEG + 1)) * 4], disc[(DISC_SEG + 1) * 2 * 4];
+    static float card[(2 + 4 * (CARD_SEG + 1)) * 4], cardn[(2 + 4 * (CARD_SEG + 1)) * 4], disc[(DISC_SEG + 1) * 2 * 4];
     {
         int k = 4; /* fan: centre, then the outline counter-clockwise, closing on the first point */
         static const float SX[4] = {1, -1, -1, 1}, SY[4] = {1, 1, -1, -1};
@@ -753,6 +855,10 @@ int main(int argc, char **argv)
                 card[k++] = SX[c]; card[k++] = SY[c]; card[k++] = cosf(a); card[k++] = sinf(a);
             }
         memcpy(card + k, card + 4, 4 * sizeof(float));
+        /* game card body: the same outline with the top-right corner cut straight (the notch) */
+        memcpy(cardn, card, sizeof card);
+        for (int t = 0; t <= CARD_SEG; t++) { cardn[4 + 4 * t + 2] = 1.0f - 2.0f * (float)t / CARD_SEG; cardn[4 + 4 * t + 3] = -1.0f + 2.0f * (float)t / CARD_SEG; } /* cut 2r long */
+        memcpy(cardn + k, cardn + 4, 4 * sizeof(float));
         for (int t = 0, d = 0; t <= DISC_SEG; t++) { /* ring: outer edge and a 13% hole */
             float a = 2 * PI * (float)t / DISC_SEG, c = cosf(a), sn = sinf(a);
             disc[d++] = 0; disc[d++] = 0; disc[d++] = c; disc[d++] = sn;
@@ -762,6 +868,9 @@ int main(int argc, char **argv)
     glGenBuffers(1, &vb_card);
     glBindBuffer(GL_ARRAY_BUFFER, vb_card);
     glBufferData(GL_ARRAY_BUFFER, sizeof card, card, GL_STATIC_DRAW);
+    glGenBuffers(1, &vb_cardn);
+    glBindBuffer(GL_ARRAY_BUFFER, vb_cardn);
+    glBufferData(GL_ARRAY_BUFFER, sizeof cardn, cardn, GL_STATIC_DRAW);
     glGenBuffers(1, &vb_disc);
     glBindBuffer(GL_ARRAY_BUFFER, vb_disc);
     glBufferData(GL_ARRAY_BUFFER, sizeof disc, disc, GL_STATIC_DRAW);
@@ -971,7 +1080,8 @@ int main(int argc, char **argv)
         if (power_request) { /* short tap on the power button */
             power_request = 0;
             SDL_Log("power: short tap");
-            if (menu_screen() != SCREEN_POWER && launch_t < 0) menu_open(SCREEN_POWER, -1);
+            if (menu_screen() == SCREEN_POWER) menu_button(BT_B); /* another tap closes it (a confirmation first, then the menu) */
+            else if (launch_t < 0) menu_open(SCREEN_POWER, -1);
             holding = 0;
             dirty = 1;
         }
@@ -1026,6 +1136,17 @@ int main(int argc, char **argv)
         }
         if (menu_quit()) running = 0; /* Apps or Power > classic menu */
         {
+            int app = menu_app(); /* Apps: one of Puppy's applications (System Settings, RetroArch...) */
+            if (app >= 0) {
+                SDL_Log("app: %s: %s", lib_apps[app].name, lib_apps[app].command);
+                if (getenv("KOUKI_DRY_LAUNCH")) write_launch_script(getenv("KOUKI_DRY_LAUNCH"), lib_apps[app].command, -1, dir);
+                cfg_save();
+                run_command(lib_apps[app].command, -1, dir);
+            }
+            static Uint32 clock_last;
+            if (SDL_GetTicks() - clock_last > 30u * 60 * 1000) { clock_save(); clock_last = SDL_GetTicks(); } /* fake-hwclock */
+        }
+        {
             int action = menu_power();
             if (action) { /* Power off/Restart confirmed: save everything and call the system */
                 save_state(dir, sys_id, ((int)lroundf(carousel.target) % nj + nj) % nj);
@@ -1068,37 +1189,8 @@ int main(int argc, char **argv)
                 save_state(dir, sys_id, view_find(sys_id, g));
                 if (cfg.track_play) playtime_start(g); /* the time until the next start counts as playtime */
                 cfg_save();
-#ifndef KOUKI_DESKTOP
-                snd_close(); /* the emulator needs ALSA free */
-                FILE *f = fopen("/tmp/kouki_launch.sh", "w");
-                if (f) {
-                    /* game output in <data>/game.log (the PC reads it); if it cannot be written, runs without a log.
-                     * The command goes in a quoted heredoc: nothing in it is interpreted when logged. */
-                    int ra = !strncmp(cmd, "retroarch ", 10) && cfg.log == 2; /* --verbose only in Complete */
-                    fprintf(f, cfg.log ? "#!/bin/sh\nL='%s/game.log'\n( : >>\"$L\" ) 2>/dev/null && exec >>\"$L\" 2>&1\n"
-                                       : "#!/bin/sh\nL='%s/game.log'\nexec >/dev/null 2>&1\n"
-                               "echo \"=== $(date)\"\ncat <<'KOUKI_END'\n%s\nKOUKI_END\n%s%s\necho \"exited: $?\"\n",
-                            dir, cmd, ra ? "retroarch --verbose " : "", ra ? cmd + 10 : cmd);
-                    fclose(f);
-                    if (access("/usr/local/bin/appctl", X_OK) == 0) {
-                        /* full KoukiOS: the supervisor (appd) stops this launcher, runs the game and reopens us afterwards.
-                         * Exiting on our own would make appd think the launcher crashed: we wait to be stopped. */
-                        /* through doas, as Puppy does: without root, appctl cannot see the supervisor ("appd: daemon is not
-                         * running": kill -0 from player to root gives EPERM) and the request never arrives */
-                        int r = system(access("/usr/bin/doas", X_OK) == 0
-                                           ? "doas /usr/local/bin/appctl launch-application 'sh /tmp/kouki_launch.sh' 2>&1"
-                                           : "/usr/local/bin/appctl launch-application 'sh /tmp/kouki_launch.sh' 2>&1");
-                        SDL_Log("appctl launch-application: %d", r);
-                        if (r == 0)
-                            for (int i = 0; i < 100; i++) { SDL_Delay(100); watchdog_beat = SDL_GetTicks(); } /* the watchdog does not count this wait */
-                        SDL_Log("appctl did not stop the launcher; back to the carousel");
-                        snd_init();
-                    } else {
-                        exit_code = 10; /* factory system: koukios.sh runs the game and reopens us */
-                        running = 0;
-                    }
-                }
-#endif
+                if (getenv("KOUKI_DRY_LAUNCH")) write_launch_script(getenv("KOUKI_DRY_LAUNCH"), cmd, g, dir);
+                if (run_command(cmd, g, dir)) { exit_code = 10; running = 0; }
             } else
                 SDL_Log("no launch command for %s", lib_str(games[g].name));
         }
@@ -1443,6 +1535,49 @@ int main(int argc, char **argv)
                 float border = 1.0f + 2.5f / fmaxf(4.0f, hh * px_height[i]), a = alphas[i];
                 M4 shadow = m4_mul(proj, m4_mul(m4_trans(0.035f, -0.045f, -0.01f), models[i]));
                 M4 sd_card = m4_mul(proj, models[i]); /* without the mesh box scale (mvps) */
+                if (!m) { /* console without a 3D model: our own game card. Light body in the media colour, the top-right
+                           * corner cut (notch), the cover large and inset, a deeper lip at the bottom, soft shadow */
+                    hh *= 0.86f;
+                    float mg = 0.05f * hh, mb = 0.17f * hh, bh = hh + (mg + mb) * 0.5f, basp = (asp * hh + mg) / bh;
+                    uint32_t cb = media_colors[cfg.color[which[i]]];
+                    float cr = (float)(cb >> 16) / 255.0f, cg = (float)((cb >> 8) & 255) / 255.0f, cbl = (float)(cb & 255) / 255.0f;
+                    glBindTexture(GL_TEXTURE_2D, label_for(which[i], dir));
+                    glBindBuffer(GL_ARRAY_BUFFER, vb_cardn);
+                    glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 0, (void *)0);
+                    glUniform1f(up_textured, 0);
+                    glUniform1f(up_asp, basp);
+                    glUniform1f(up_r, 0.14f);
+                    glUniform1f(up_h, bh);
+                    glUniform2f(up_off, 0, -(mb - mg) * 0.5f);
+                    glUniformMatrix4fv(up_mvp, 1, GL_FALSE, shadow.m);
+                    for (int s = 0; s < 3; s++) { /* soft shadow: 3 widening layers, faint each */
+                        glUniform4f(up_cor, 0, 0, 0, 0.11f * a * a);
+                        glUniform1f(up_grow, 1.0f + 0.025f * (float)s);
+                        glDrawArrays(GL_TRIANGLE_FAN, 0, 2 + 4 * (CARD_SEG + 1));
+                    }
+                    glUniformMatrix4fv(up_mvp, 1, GL_FALSE, sd_card.m);
+                    glUniform4f(up_cor, cr * 0.55f, cg * 0.55f, cbl * 0.55f, a * a); /* thin edge, darker than the body */
+                    glUniform1f(up_grow, border);
+                    glDrawArrays(GL_TRIANGLE_FAN, 0, 2 + 4 * (CARD_SEG + 1));
+                    glUniform4f(up_cor, cr, cg, cbl, a);
+                    glUniform1f(up_grow, 1);
+                    glDrawArrays(GL_TRIANGLE_FAN, 0, 2 + 4 * (CARD_SEG + 1));
+                    glUniform4f(up_cor, cr * 0.82f, cg * 0.82f, cbl * 0.82f, a); /* recessed frame around the cover */
+                    glBindBuffer(GL_ARRAY_BUFFER, vb_card);
+                    glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 0, (void *)0);
+                    glUniform1f(up_asp, asp);
+                    glUniform1f(up_r, 0.06f);
+                    glUniform1f(up_h, hh);
+                    glUniform2f(up_off, 0, 0);
+                    glUniform1f(up_grow, 1.0f + 0.4f * mg / hh);
+                    glDrawArrays(GL_TRIANGLE_FAN, 0, 2 + 4 * (CARD_SEG + 1));
+                    glUniform1f(up_textured, 1);
+                    glUniform4f(up_cor, 1, 1, 1, a);
+                    glUniform1f(up_grow, 1);
+                    glDrawArrays(GL_TRIANGLE_FAN, 0, 2 + 4 * (CARD_SEG + 1));
+                    continue;
+                }
+                glUniform2f(up_off, 0, 0);
                 glBindBuffer(GL_ARRAY_BUFFER, disc ? vb_disc : vb_card);
                 glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 0, (void *)0);
                 GLenum mode = disc ? GL_TRIANGLE_STRIP : GL_TRIANGLE_FAN;
@@ -1535,13 +1670,17 @@ int main(int argc, char **argv)
                         names[k + 1][i] = 0;
                     }
                     float wc = ui_width(names[1]) + 16, xc = (W - wc) * 0.5f;
-                    if (visible_carousel() > 1) {
-                        ui_text(xc - 8 - ui_width(names[0]), 11, names[0], with_alpha(0x2A2A2A, ua * 0.35f));
+                    float xl = fminf(xc - 46, 200), xr = fmaxf(xc + wc + 12, 406);
+                    if (visible_carousel() > 1) { /* dimmed neighbours only in the gap between the pill and L / R */
+                        float cw = ui_width("M"), gl = (xc - 8) - (xl + 34 + 6), gr = (xr - 6) - (xc + wc + 8);
+                        int nl = (int)strlen(names[0]), fl = gl > 0 ? (int)(gl / cw) : 0, fr = gr > 0 ? (int)(gr / cw) : 0;
+                        const char *left = names[0] + (nl > fl ? nl - fl : 0); /* the end of the name, next to the pill */
+                        if (fr < (int)strlen(names[2])) names[2][fr] = 0;     /* the start of the name */
+                        ui_text(xc - 8 - ui_width(left), 11, left, with_alpha(0x2A2A2A, ua * 0.35f));
                         ui_text(xc + wc + 8, 11, names[2], with_alpha(0x2A2A2A, ua * 0.35f));
                     }
                     ui_box(xc, 8, wc, 26, 6, with_alpha(0xFFFFFF, ua * 0.35f));
                     ui_text(xc + 8, 11, names[1], with_alpha(0x2A2A2A, ua));
-                    float xl = fminf(xc - 46, 200), xr = fmaxf(xc + wc + 12, 406);
                     for (int k = 0; k < 2; k++) {
                         float x = k ? xr : xl;
                         ui_box(x, 8, 34, 26, 7, with_alpha(WHITE, ua));
@@ -1589,9 +1728,11 @@ int main(int argc, char **argv)
             /* FPS (Settings > Display): frames per second, frame CPU time and the time of each stage */
             if (cfg.log == 2) {
                 ui_font(FONT_S);
-                snprintf(txt, sizeof txt, "%.0f fps  %.1f ms cpu  %s %s", fps, fps_ms, cfg.mode2d ? "2D" : T(AA_NAMES[cfg.aa]), cfg.mode2d ? "" : "3D");
+                snprintf(txt, sizeof txt, "%.0f/%d fps  %.1f ms cpu  %s %s", fps, cfg.max_fps30 ? 30 : hz, fps_ms, cfg.mode2d ? "2D" : T(AA_NAMES[cfg.aa]),
+                         cfg.mode2d ? "" : "3D");
                 ui_box(9, 38, ui_width(txt) + 12, 18, 5, with_alpha(BLACK, 0.85f));
-                ui_text(15, 40, txt, with_alpha(fps >= 57 ? 0x7CFF9A : fps >= 45 ? 0xFFD25A : 0xFF6A6A, 1));
+                float goal = cfg.max_fps30 ? 30.0f : (float)hz; /* green = the screen's own rate (55 on the R36S), not 60 */
+                ui_text(15, 40, txt, with_alpha(fps >= goal * 0.95f ? 0x7CFF9A : fps >= goal * 0.75f ? 0xFFD25A : 0xFF6A6A, 1));
                 snprintf(txt, sizeof txt, "3D %.1f  bg %.1f  comp %.1f  covers %.1f  UI %.1f ms", stage_avg[0], stage_avg[1],
                          stage_avg[2], stage_avg[3], stage_avg[4]);
                 ui_box(9, 58, ui_width(txt) + 12, 18, 5, with_alpha(BLACK, 0.85f));

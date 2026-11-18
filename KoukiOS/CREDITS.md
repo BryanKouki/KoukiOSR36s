@@ -11,6 +11,7 @@
 | Interface font (bitmap atlases in `frontend/assets`) | Departure Mono | SIL OFL 1.1 |
 | GLES2/Khronos headers | SDL2 | zlib / MIT (Khronos) |
 | Nintendo DS core (`desmume2015_libretro.so` in KoukiOS's HOME zip) | [libretro/desmume2015](https://github.com/libretro/desmume2015), commit `422b688`, code unchanged; built by `system/ds/build_desmume.py` | GPL-2.0 (source at the link and commit above) |
+| Nintendo DS emulator (`koukios/bin/dsperate` in KoukiOS's HOME zip) | [beebono/DSperate](https://github.com/beebono/DSperate), commit `0688b41`; built by `system/ds/build_dsperate.py`, which lists the clang build fix it applies (a const cast in `render3d.cpp`); two builds: `dsperate` with GCC 14.2 (NEON + JIT, the default) and `dsperate-safe` with clang, without NEON kernels and auto-vectorization (ARMv7 alignment); both with KoukiOS's crash report `system/ds/dsperate_crashlog.c`; no other change. KoukiOS ships `installer/goodluck/dsperate.ini` (SELECT as hotkey modifier) | GPL-3.0 (source at the link and commit above) |
 | KoukiOS system base (kernel, Buildroot, RetroArch, Puppy, `appctl`) | [goodluckOS](https://github.com/CodeZombie/goodluckOS): its image is turned into KoukiOS by the patch `system/brand/brand.bin` (name, logos and texts only; the source code is goodluckOS's); the image is not redistributed here | GPL-2.0 |
 | Boot screen cat (`system/boot`) | drawing provided by the project's author, redrawn as a white outline | by the author |
 

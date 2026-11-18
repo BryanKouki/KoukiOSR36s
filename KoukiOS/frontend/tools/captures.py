@@ -1,7 +1,7 @@
 """Captures every screen of the carousel at 640x480 on the PC and builds a contact sheet to inspect.
 
 Usage (in KoukiOS/frontend, after `sh build.sh desktop`): python -I tools/captures.py [--only NAME] [--lang CODE]
-Fake /storage = tools/fixture.py + the project's roms_falsas (one or two fake ROMs per console).
+Fake /storage = tools/fixture.py + the project's roms_falsas/fabrica (2 fake ROMs for every console).
 Output: build/captures/<name>.png, build/captures/sheet_<n>.png and build/captures/run.log (stderr of each run).
 Checks done here (FAIL = exit 1): the program exits 0, the PNG exists, and no bright UI pixel reaches the outer
 8 px rows at the top and bottom (the background dots are dim so they never count).
@@ -40,11 +40,11 @@ def shots(n_systems):
     out.append(("power", ("E",), {}))
     out.append(("power_confirm", ("E", "A"), {}))
     # Settings opens on Appearance (tab 1); U goes to Platforms. Tabs: Platforms, Appearance, Display, Carousel,
-    # Games, Audio, Controls, About
-    for t in range(8):
+    # Games, Audio, Controls, System, About
+    for t in range(9):
         nav = ("U",) if t == 0 else ("D",) * (t - 1)
         out.append((f"settings_tab{t}", ("Y",) + nav, {}))
-        if t < 7:
+        if t < 8:
             out.append((f"settings_tab{t}_items", ("Y",) + nav + ("R", "D"), {}))
     out.append(("settings_display_aa_modal", ("Y", "D", "R", "A"), {}))
     out.append(("settings_display_log_modal", ("Y", "D", "R", "D", "D", "D", "A"), {}))
@@ -57,6 +57,9 @@ def shots(n_systems):
     out.append(("settings_audio_tracks", ("Y", "D", "D", "D", "D", "R", "D", "D", "D", "A", "D", "D", "A"), {}))
     out.append(("settings_games_hidden", ("Y", "D", "D", "D", "R", "D"), {}))
     out.append(("settings_palette_modal", ("Y", "R", "A"), {}))
+    out.append(("settings_system_ds_modal", ("Y",) + ("D",) * 6 + ("R", "A"), {}))
+    out.append(("settings_system_clock", ("Y",) + ("D",) * 6 + ("R", "D", "A", "R", "R", "U"), {}))
+    out.append(("settings_system_tz_modal", ("Y",) + ("D",) * 6 + ("R", "D", "D", "A"), {}))
     out.append(("settings_pattern_modal", ("Y", "R", "D", "D", "A"), {}))
     out.append(("customize_toggles", ("X", "D", "D", "D", "D", "D"), {}))
     out.append(("customize_favorite_on", ("X", "D", "D", "D", "D", "D", "A"), {}))
@@ -69,14 +72,8 @@ def shots(n_systems):
 
 def prepare():
     subprocess.run([sys.executable, "-I", os.path.join(HERE, "fixture.py")], check=True, cwd=FRONT)
-    fake = os.path.join(PROJ, "roms_falsas", "roms")
-    for sysdir in os.listdir(fake):
-        dst = os.path.join(FIX, "roms", sysdir)
-        os.makedirs(dst, exist_ok=True)
-        for f in os.listdir(os.path.join(fake, sysdir)):
-            src = os.path.join(fake, sysdir, f)
-            if os.path.isfile(src):
-                shutil.copy(src, dst)
+    fake = os.path.join(PROJ, "roms_falsas", "fabrica", "roms")
+    shutil.copytree(fake, os.path.join(FIX, "roms"), dirs_exist_ok=True)  # nested folders too (ports/doom...)
     assets = os.path.join(FIX, "roms", "koukios", "assets")
     for f in os.listdir(os.path.join(FRONT, "assets")):
         if f.endswith(".atlas") or f == "systems.txt":
