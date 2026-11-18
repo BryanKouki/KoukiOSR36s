@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- KoukiOS Manager tests (no physical disk is touched). dotnet run -c Release then <testcard folder> <goodluck rootfs> <Manager exe> -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AutomaticallyUseReferenceAssemblyPackages>false</AutomaticallyUseReferenceAssemblyPackages>
+    <FrameworkPathOverride>$(WINDIR)\Microsoft.NET\Framework64\v4.0.30319</FrameworkPathOverride>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Management" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.Net" />
+    <Reference Include="Microsoft.VisualBasic" />
+    <Compile Include="..\*.cs" Exclude="..\Program.cs" />
+    <Compile Include="..\..\app\Cartao.cs;..\..\app\Instalacao.cs;..\..\app\Labels.cs;..\..\app\LabelBusca.cs;..\..\app\Roms.cs;..\..\app\Saves.cs;..\..\app\DraStic.cs;Tests.cs" />
+    <EmbeddedResource Include="..\..\app\resources\card.zip" LogicalName="card.zip" />
+    <EmbeddedResource Include="..\..\app\resources\consoles.txt" LogicalName="consoles.txt" />
+    <EmbeddedResource Include="..\..\app\resources\bootlogo.bmp" LogicalName="bootlogo.bmp" />
+    <EmbeddedResource Include="..\..\..\system\brand\brand.bin" LogicalName="brand.bin" />
+    <EmbeddedResource Include="..\..\app\resources\art\*.tsv" LogicalName="art/%(Filename).tsv" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,330 @@
+// Tab "Covers": every game's label as the carousel shows it (from koukios\labels\<system>.pack, or your own image in
+// labels_manual), filter by console, fetch all automatically, change or remove one. Thumbnails load only when visible.
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+
+namespace Kouki.Manager
+{
+    public static class Thumbs
+    {
+        static readonly Dictionary<string, Bitmap> cache = new Dictionary<string, Bitmap>();
+        static readonly LinkedList<string> order = new LinkedList<string>();
+        static readonly Dictionary<string, Dictionary<uint, long>> packs = new Dictionary<string, Dictionary<uint, long>>();
+        // null entries = games without a cover (cached too, so they are not looked up again)
+        public static void Clear() { foreach (var b in cache.Values) b?.Dispose(); cache.Clear(); order.Clear(); packs.Clear(); }
+
+        public static string Manual(string root, RomItem r)
+        {
+            string dir = Path.Combine(root, "koukios", "labels_manual", r.Folder), stem = Path.GetFileNameWithoutExtension(r.Name);
+            return new[] { ".png", ".jpg", ".jpeg", ".box.png" }.Select(x => Path.Combine(dir, stem + x)).FirstOrDefault(File.Exists);
+        }
+
+        /// <summary>The cover for a game, or null (none yet). At most 300 kept in memory (each ~128 KB).</summary>
+        public static Bitmap Get(string root, RomItem r)
+        {
+            string key = r.Path;
+            if (cache.TryGetValue(key, out var b)) return b;
+            b = null;
+            try
+            {
+                string m = Manual(root, r);
+                if (m != null) using (var src = Image.FromStream(new MemoryStream(File.ReadAllBytes(m)))) b = new Bitmap(src, Fit(src.Size, 256));
+                else b = FromPack(root, r);
+            }
+            catch { b = null; }
+            cache[key] = b;
+            order.AddLast(key);
+            if (order.Count > 300) { var old = order.First.Value; order.RemoveFirst(); cache[old]?.Dispose(); cache.Remove(old); }
+            return b;
+        }
+
+        static Size Fit(Size s, int max) { double k = Math.Min(1.0, (double)max / Math.Max(s.Width, s.Height)); return new Size(Math.Max(1, (int)(s.Width * k)), Math.Max(1, (int)(s.Height * k))); }
+
+        static Bitmap FromPack(string root, RomItem r)
+        {
+            string pack = Path.Combine(root, "koukios", "labels", r.Folder + ".pack");
+            if (!packs.TryGetValue(pack, out var idx))
+            {
+                idx = new Dictionary<uint, long>();
+                if (File.Exists(pack))
+                    using (var br = new BinaryReader(File.OpenRead(pack)))
+                        if (br.BaseStream.Length > 12 && new string(br.ReadChars(4)) == "KLBL" && br.ReadUInt32() == 1)
+                        {
+                            uint n = br.ReadUInt32();
+                            for (uint i = 0; i < n && br.BaseStream.Position + 8 <= br.BaseStream.Length; i++) { uint h = br.ReadUInt32(); idx[h] = br.ReadUInt32(); }
+                        }
+                packs[pack] = idx;
+            }
+            if (!idx.TryGetValue(Labels.Fnv1a(r.Name), out long ofs)) return null;
+            var px = new byte[128 * 128 * 2];
+            using (var fs = File.OpenRead(pack)) { if (ofs + px.Length > fs.Length) return null; fs.Seek(ofs, SeekOrigin.Begin); fs.Read(px, 0, px.Length); }
+            var bmp = new Bitmap(128, 128, PixelFormat.Format16bppRgb565);
+            var d = bmp.LockBits(new Rectangle(0, 0, 128, 128), ImageLockMode.WriteOnly, PixelFormat.Format16bppRgb565);
+            for (int y = 0; y < 128; y++) Marshal.Copy(px, y * 256, d.Scan0 + y * d.Stride, 256);
+            bmp.UnlockBits(d);
+            // the texture is the label squeezed to a square: back to the label's own proportion
+            double prop = Labels.Proporcao(r.Es);
+            var o = new Bitmap(prop >= 1 ? 256 : (int)(256 * prop), prop >= 1 ? (int)(256 / prop) : 256);
+            using (var g = Graphics.FromImage(o)) { g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBilinear; g.DrawImage(bmp, new Rectangle(0, 0, o.Width, o.Height)); }
+            bmp.Dispose();
+            return o;
+        }
+    }
+
+    public class PageCovers : Page
+    {
+        readonly KLabel title, sub;
+        readonly KDropdown filter = new KDropdown();
+        readonly KButton fetchAll;
+        readonly KGrid grid = new KGrid { ItemWidth = 190, ItemHeight = 253, Gap = 24 };
+        List<RomItem> all = new List<RomItem>(), shown = new List<RomItem>();
+        List<string> systems = new List<string>();
+        string scanned;
+
+
+        public PageCovers()
+        {
+            title = Title(() => L.S("Manage covers", "Gerenciar Capas", "Gestionar carátulas"));
+            sub = Sub(() => L.S("Update your games' art for the KoukiOS carousel.", "Atualize as artes dos seus jogos para a interface do KoukiOS.",
+                                "Actualiza el arte de tus juegos para el carrusel de KoukiOS."));
+            fetchAll = new KButton(() => L.S("Fetch all covers", "Buscar todas as capas", "Buscar todas las carátulas"), Th.IcoSearch);
+            fetchAll.Click += async (s, e) =>
+            {
+                string u = Card.Root;
+                await Jobs.Run(L.S("Fetching covers", "Buscando capas", "Buscando carátulas"), tk => Labels.Gerar(u, true, false, Jobs.Log, Jobs.SetProgress, tk));
+                Thumbs.Clear(); grid.Invalidate();
+            };
+            Add(fetchAll);
+            filter.Caption = () => L.S("Filter by:", "Filtrar por:", "Filtrar por:");
+            filter.Items = () => new[] { L.S("All", "Todos", "Todos") }.Concat(systems).ToList();
+            filter.Changed += Apply;
+            Add(filter);
+            grid.Count = () => shown.Count;
+            grid.MultiSelect = false;
+            grid.Empty = () => !Card.Present ? L.S("Plug in the card to see the covers.", "Conecte o cartão para ver as capas.", "Conecta la tarjeta para ver las carátulas.")
+                                             : L.S("No games yet: add ROMs first.", "Nenhum jogo ainda: adicione ROMs primeiro.", "Todavía no hay juegos: añade ROMs primero.");
+            grid.DrawItem = DrawCover;
+            grid.MouseMove += (s, e) => grid.Invalidate();
+            grid.ItemClick += (i, e) => Clicked(i, e.Location);
+            Add(grid);
+        }
+
+        static Rectangle BtnChange(Rectangle r) => new Rectangle(r.X + r.Width / 8, r.Y + r.Height / 2 - 46, r.Width * 3 / 4, 38);
+        static Rectangle BtnRemove(Rectangle r) => new Rectangle(r.X + r.Width / 8, r.Y + r.Height / 2 + 4, r.Width * 3 / 4, 38);
+        readonly Dictionary<int, Rectangle> rects = new Dictionary<int, Rectangle>();
+
+        void DrawCover(Graphics g, int i, Rectangle r, bool h, bool sel)
+        {
+            rects[i] = r;
+            var it = shown[i];
+            using (var clip = Th.Round(r, 12))
+            {
+                g.SetClip(clip);
+                using (var b = new System.Drawing.Drawing2D.LinearGradientBrush(r, Th.Hex(0x2a2a2d), Th.Bg, 45f)) g.FillRectangle(b, r);
+                var bmp = Thumbs.Get(Card.Root, it);
+                if (bmp != null)
+                {
+                    double k = Math.Min((double)r.Width / bmp.Width, (double)(r.Height - 34) / bmp.Height);
+                    int w = (int)(bmp.Width * k), hh = (int)(bmp.Height * k);
+                    g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBilinear;
+                    g.DrawImage(bmp, r.X + (r.Width - w) / 2, r.Y + (r.Height - 34 - hh) / 2, w, hh);
+                }
+                else Th.Glyph(g, Th.IcoImage, 48, Th.A(Th.G600, 0.5), new RectangleF(r.X, r.Y, r.Width, r.Height - 34));
+                using (var b = new SolidBrush(Th.A(Color.Black, 0.8))) g.FillRectangle(b, r.X, r.Bottom - 34, r.Width, 34);
+                Th.Text(g, Path.GetFileNameWithoutExtension(it.Name), Th.Small, Th.White, new Rectangle(r.X + 12, r.Bottom - 34, r.Width - 24, 34));
+                if (h)
+                {
+                    using (var b = new SolidBrush(Th.A(Color.Black, 0.7))) g.FillRectangle(b, r);
+                    var mp = grid.PointToClient(Cursor.Position);
+                    var c1 = BtnChange(r); var c2 = BtnRemove(r);
+                    Th.Fill(g, c1, 8, c1.Contains(mp) ? Th.Ind500 : Th.Ind600);
+                    Th.Text(g, L.S("Change", "Alterar", "Cambiar"), Th.Bold, Th.White, c1, TextFormatFlags.HorizontalCenter);
+                    bool canRemove = Thumbs.Manual(Card.Root, it) != null;
+                    Th.Fill(g, c2, 8, !canRemove ? Th.G800 : c2.Contains(mp) ? Th.G600 : Th.G700);
+                    Th.Text(g, L.S("Remove", "Remover", "Quitar"), Th.Bold, canRemove ? Th.White : Th.G500, c2, TextFormatFlags.HorizontalCenter);
+                }
+                g.ResetClip();
+            }
+            Th.Stroke(g, r, 12, h ? Th.Ind500 : Th.Line);
+        }
+
+        async void Clicked(int i, Point p)
+        {
+            if (Jobs.Busy || !rects.TryGetValue(i, out var r)) return;
+            var it = shown[i];
+            string u = Card.Root;
+            if (BtnChange(r).Contains(p))
+            {
+                using (var d = new CoverDialog(u, it))
+                    if (d.ShowDialog(this) == DialogResult.OK)
+                    {
+                        var img = d.Chosen; double a = d.CropAnchor;
+                        await Jobs.Run(L.S("Changing cover", "Trocando capa", "Cambiando carátula"), tk => Labels.Escolher(u, it.Folder, it.Path, img, a, Jobs.Log));
+                        Thumbs.Clear(); grid.Invalidate();
+                    }
+            }
+            else if (BtnRemove(r).Contains(p))
+            {
+                string m = Thumbs.Manual(u, it);
+                if (m == null) return;
+                await Jobs.Run(L.S("Removing cover", "Removendo capa", "Quitando carátula"), tk =>
+                {
+                    Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(m, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
+                    Labels.Gerar(u, false, false, Jobs.Log, Jobs.SetProgress, tk, it.Folder);
+                });
+                Thumbs.Clear(); grid.Invalidate();
+            }
+        }
+
+        async void Rescan(bool force = false)
+        {
+            string root = Card.Root;
+            if (!force && root == scanned) return;
+            scanned = root;
+            Thumbs.Clear();
+            all = await Task.Run(() => RomScan.Scan(root));
+            systems = all.Select(r => r.Console).Distinct().ToList();
+            if (filter.Index > systems.Count) filter.Index = 0;
+            Apply();
+        }
+
+        void Apply() { string sys = filter.Index == 0 ? null : filter.Value; shown = sys == null ? all : all.Where(r => r.Console == sys).ToList(); rects.Clear(); grid.Reset(); }
+        public override void Shown() => Rescan();
+        public override void CardChanged() { if (Visible) Rescan(); else scanned = null; }
+
+        public override void Relayout()
+        {
+            if (grid == null || title == null) return;
+            var f = Column();
+            int fw = 200, bw = fetchAll.PreferredWidth;
+            filter.SetBounds(f.X + f.W - fw, f.Y + 6, fw, 62);
+            fetchAll.SetBounds(filter.Left - 16 - bw, f.Y + 24, bw, 44);
+            fetchAll.Enabled = Card.Present && !Jobs.Busy;
+            title.SetBounds(f.X, f.Y, f.W - fw - bw - 40, 40);
+            sub.SetBounds(f.X, f.Y + 44, f.W - fw - bw - 40, 22);
+            f.Y += 100;
+            grid.SetBounds(f.X, f.Y, f.W + 10, Math.Max(150, Height - f.Y - 16));
+        }
+    }
+
+    /// <summary>Change one game's cover: search libretro-thumbnails (fuzzy, PT/ES aliases), identify by the ROM itself, or an image from the PC.</summary>
+    public class CoverDialog : Form
+    {
+        readonly string root; readonly RomItem rom;
+        readonly KInput search = new KInput();
+        readonly KGrid results = new KGrid { ItemHeight = 34, Gap = 4, MultiSelect = false };
+        readonly KControl preview = new KControl(), label = new KControl();
+        readonly KDropdown crop = new KDropdown();
+        readonly KLabel info = new KLabel(() => "", Th.Small, Th.G400, true);
+        readonly KButton use;
+        List<string> found = new List<string>();
+        public Image Chosen; public double CropAnchor => new[] { 0.5, 0.0, 1.0 }[crop.Index];
+        Bitmap labelPreview;
+
+        public CoverDialog(string root, RomItem rom)
+        {
+            this.root = root; this.rom = rom;
+            Text = L.S("Change cover", "Trocar capa", "Cambiar carátula") + " — " + rom.Name;
+            ClientSize = new Size(900, 600); FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = MinimizeBox = false; ShowInTaskbar = false;
+            StartPosition = FormStartPosition.CenterParent; BackColor = Th.Bg; Font = Th.Body;
+            var cap = new KLabel(() => L.S("Name (Portuguese/Spanish works too: \"Esmeralda\" finds \"Emerald\")", "Nome (aceita português/espanhol: \"Esmeralda\" acha \"Emerald\")",
+                                            "Nombre (también en portugués/español: \"Esmeralda\" encuentra \"Emerald\")"), Th.Bold, Th.G300) { Bounds = new Rectangle(24, 20, 500, 20) };
+            search.SetBounds(24, 46, 380, 40);
+            search.Text = Path.GetFileNameWithoutExtension(rom.Name);
+            search.Box.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; Find(); } };
+            var bFind = new KButton(() => L.S("Search", "Buscar", "Buscar"), Th.IcoSearch) { Bounds = new Rectangle(414, 46, 110, 40) };
+            bFind.Click += (s, e) => Find();
+            var bId = new KButton(() => L.S("Identify by the ROM", "Identificar pela ROM", "Identificar por la ROM"), Th.IcoCpu, KStyle.Secondary) { Bounds = new Rectangle(24, 96, 248, 40) };
+            bId.Click += async (s, e) => await Identify();
+            var bPc = new KButton(() => L.S("Image from the PC...", "Imagem do PC...", "Imagen del PC..."), Th.IcoFolder, KStyle.Secondary) { Bounds = new Rectangle(282, 96, 242, 40) };
+            bPc.Click += (s, e) =>
+            {
+                using (var d = new OpenFileDialog { Filter = "PNG/JPG|*.png;*.jpg;*.jpeg" })
+                    if (d.ShowDialog(this) == DialogResult.OK) SetImage(Image.FromStream(new MemoryStream(File.ReadAllBytes(d.FileName))), Path.GetFileName(d.FileName));
+            };
+            results.SetBounds(24, 146, 500, 360);
+            results.Count = () => found.Count;
+            results.Empty = () => L.S("Search by name, or identify by the ROM.", "Busque pelo nome ou identifique pela ROM.", "Busca por nombre o identifica por la ROM.");
+            results.DrawItem = (g, i, r, h, sel) => { Th.Fill(g, r, 8, sel ? Th.A(Th.Ind600, 0.35) : h ? Th.Hover : Th.Side); Th.Text(g, found[i], Th.Body, Th.G200, new Rectangle(r.X + 12, r.Y, r.Width - 16, r.Height)); };
+            results.ItemClick += async (i, e) => await Download(found[i]);
+            info.SetBounds(24, 516, 500, 60);
+            preview.SetBounds(548, 20, 160, 214);
+            preview.Paint += (s, e) => PaintImg(e.Graphics, preview.ClientRectangle, Chosen);
+            label.SetBounds(718, 20, 160, 214);
+            label.Paint += (s, e) => PaintImg(e.Graphics, label.ClientRectangle, labelPreview);
+            var capP = new KLabel(() => L.S("Picture / on the cartridge", "Imagem / no cartucho", "Imagen / en el cartucho"), Th.Small, Th.G400) { Bounds = new Rectangle(548, 240, 330, 18) };
+            crop.Caption = () => L.S("Crop", "Ajuste", "Recorte");
+            crop.Items = () => new[] { L.S("Centre", "Centro", "Centro"), L.S("Top", "Topo", "Arriba"), L.S("Bottom", "Base", "Abajo") };
+            crop.Changed += Preview;
+            crop.SetBounds(548, 270, 330, 62);
+            use = new KButton(() => L.S("Use this one", "Usar esta", "Usar esta"), Th.IcoCheck) { Bounds = new Rectangle(548, 520, 160, 44), Enabled = false };
+            use.Click += (s, e) => { DialogResult = DialogResult.OK; Close(); };
+            var cancel = new KButton(() => L.S("Cancel", "Cancelar", "Cancelar"), null, KStyle.Secondary) { Bounds = new Rectangle(718, 520, 160, 44) };
+            cancel.Click += (s, e) => Close();
+            Controls.AddRange(new Control[] { cap, search, bFind, bId, bPc, results, info, preview, label, capP, crop, use, cancel });
+            Shown += (s, e) => Find();
+        }
+
+        static void PaintImg(Graphics g, Rectangle r, Image img)
+        {
+            g.Clear(Th.Bg); Th.Smooth(g);
+            Th.Fill(g, new RectangleF(0, 0, r.Width, r.Height), 10, Th.Side);
+            if (img == null) { Th.Glyph(g, Th.IcoImage, 40, Th.G600, r); return; }
+            double k = Math.Min((r.Width - 16.0) / img.Width, (r.Height - 16.0) / img.Height);
+            int w = (int)(img.Width * k), h = (int)(img.Height * k);
+            g.DrawImage(img, (r.Width - w) / 2, (r.Height - h) / 2, w, h);
+        }
+
+        async void Find()
+        {
+            string q = search.Text; info.Value = () => L.S("Searching libretro-thumbnails...", "Buscando na libretro-thumbnails...", "Buscando en libretro-thumbnails..."); info.Invalidate();
+            found = await Task.Run(() => Labels.Candidatos(rom.Es, q, 40, Jobs.Log));
+            results.Reset();
+            int n = found.Count;
+            info.Value = () => n > 0 ? L.S($"{n} covers. Click one to preview.", $"{n} capas. Clique para ver.", $"{n} carátulas. Haz clic para ver.")
+                                     : L.S("Nothing found (no internet, or no covers for this console). Use \"Image from the PC\".",
+                                           "Nada encontrado (sem internet, ou console sem capas). Use \"Imagem do PC\".",
+                                           "Nada encontrado (sin internet o consola sin carátulas). Usa \"Imagen del PC\".");
+            info.Invalidate();
+        }
+
+        async Task Identify()
+        {
+            string hdr = Labels.Cabecalho(rom.Path), name = null;
+            info.Value = () => L.S("Reading the ROM (CRC32)...", "Lendo a ROM (CRC32)...", "Leyendo la ROM (CRC32)..."); info.Invalidate();
+            try { name = await Task.Run(() => Labels.NomePorCrc(rom.Es, rom.Path, Jobs.Log)); } catch (Exception ex) { Jobs.Log(ex.Message); }
+            if (name != null) search.Text = name;
+            else if (hdr != null) search.Text = Regex.Replace(hdr, @"\(.*\)", "").Trim();
+            Find();
+            string n2 = name, h2 = hdr;
+            info.Value = () => n2 != null ? L.S("Identified by CRC (No-Intro): ", "Identificada pelo CRC (No-Intro): ", "Identificada por CRC (No-Intro): ") + n2
+                             : h2 != null ? L.S("Not in the No-Intro list (translation/hack?). Name in the header: ", "Não está na lista No-Intro (tradução/hack?). Nome no cabeçalho: ", "No está en la lista No-Intro (¿traducción/hack?). Nombre en la cabecera: ") + h2
+                             : L.S("Could not identify by the ROM: search by name.", "Não deu para identificar pela ROM: busque pelo nome.", "No se pudo identificar por la ROM: busca por nombre.");
+            info.Invalidate();
+        }
+
+        async Task Download(string name)
+        {
+            string url = Labels.UrlCapa(rom.Es, name);
+            if (url == null) return;
+            try
+            {
+                byte[] d = await Task.Run(() => { using (var w = new WebClient()) return w.DownloadData(url); });
+                SetImage(Image.FromStream(new MemoryStream(d)), name);
+            }
+            catch (Exception ex) { info.Value = () => ex.Message; info.Invalidate(); }
+        }
+
+        void SetImage(Image img, string what) { Chosen = img; use.Enabled = true; info.Value = () => what; info.Invalidate(); Preview(); }
+        void Preview() { if (Chosen == null) return; labelPreview?.Dispose(); labelPreview = Labels.Previa(Chosen, rom.Es, CropAnchor); preview.Invalidate(); label.Invalidate(); }
+    }
+}

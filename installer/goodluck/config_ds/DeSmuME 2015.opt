@@ -1,0 +1,9 @@
+# KoukiOS: DS (desmume2015) ajustado para o A33 (Cortex-A7). Só é criado se ainda não existir.
+desmume_cpu_mode = "jit"
+desmume_frameskip = "1"
+desmume_advanced_timing = "disabled"
+desmume_num_cores = "2"
+desmume_internal_resolution = "256x192"
+desmume_screens_layout = "top/bottom"
+desmume_pointer_type = "touch"
+desmume_gfx_edgemark = "disabled"

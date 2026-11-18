@@ -1,0 +1,21 @@
+# User entries for Puppy (goodluckOS). KoukiOS reads this file too.
+#
+# Back to KoukiOS from Puppy: launching an "application" that ends at once makes appd
+# stop Puppy and reopen the launcher; without /tmp/kouki_puppy (the Puppy session mark) it opens KoukiOS.
+[ENTRY]
+CATEGORY=System
+NAME=KoukiOS
+DESCRIPTION=Back to the KoukiOS carousel
+COMMAND=rm -f /tmp/kouki_puppy
+ICON=/home/player/koukios/assets/icon.png
+
+# Nintendo DS: koukios/ds.sh runs dsperate when the system has it, otherwise RetroArch + KoukiOS's desmume2015 core
+# (GPL-2.0, ARM JIT, built by system/ds/build_desmume.py). Same folder name as the system's DS block: KoukiOS uses this one.
+[ARCHIVE]
+NAME=Nintendo DS
+Description=NDS (Nintendo DS)
+ENTRY_DIRECTORIES=/home/player/roms/nds;/media/external/roms/nds
+ENTRY_EXTENSIONS=nds
+ENTRY_ICONS_DIRECTORIES=/home/player/roms/nds/icons;/media/external/roms/nds/icons
+DEFAULT_ICON=/home/player/koukios/assets/icon.png
+COMMAND=sh /home/player/koukios/ds.sh %s
