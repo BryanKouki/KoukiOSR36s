@@ -69,6 +69,8 @@ Administrator is asked for only while a card is being written, by a separate hel
 - Manager: opens at once even with a large image remembered (the image is checked in the background).
 - Manager: English by default; the language you pick is remembered.
 - Manager: no more crash when Windows briefly refuses access to the card (being removed, written or checked).
+- Manager, Change cover: the real cartridge label scans (GB, GBC, GBA, NES, SNES, N64, PS1) come first, the game's
+  own region first, already cut to the label; box covers follow.
 
 ### Notes
 
