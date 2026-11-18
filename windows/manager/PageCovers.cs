@@ -226,7 +226,8 @@ namespace Kouki.Manager
         readonly KDropdown crop = new KDropdown();
         readonly KLabel info = new KLabel(() => "", Th.Small, Th.G400, true);
         readonly KButton use;
-        List<string> found = new List<string>();
+        // first the real cartridge labels (LaunchBox scans, already cut to the label), then the box covers (libretro-thumbnails)
+        List<(bool label, string text, string key)> found = new List<(bool, string, string)>();
         public Image Chosen; public double CropAnchor => new[] { 0.5, 0.0, 1.0 }[crop.Index];
         Bitmap labelPreview;
 
@@ -254,7 +255,15 @@ namespace Kouki.Manager
             results.SetBounds(24, 146, 500, 360);
             results.Count = () => found.Count;
             results.Empty = () => L.S("Search by name, or identify by the ROM.", "Busque pelo nome ou identifique pela ROM.", "Busca por nombre o identifica por la ROM.");
-            results.DrawItem = (g, i, r, h, sel) => { Th.Fill(g, r, 8, sel ? Th.A(Th.Ind600, 0.35) : h ? Th.Hover : Th.Side); Th.Text(g, found[i], Th.Body, Th.G200, new Rectangle(r.X + 12, r.Y, r.Width - 16, r.Height)); };
+            results.DrawItem = (g, i, r, h, sel) =>
+            {
+                Th.Fill(g, r, 8, sel ? Th.A(Th.Ind600, 0.35) : h ? Th.Hover : Th.Side);
+                string tag = found[i].label ? L.S("LABEL", "LABEL", "ETIQUETA") : L.S("BOX", "CAIXA", "CAJA");
+                var tr = new Rectangle(r.X + 8, r.Y + (r.Height - 18) / 2, 62, 18);
+                Th.Fill(g, tr, 9, found[i].label ? Th.A(Th.Ind500, 0.3) : Th.G800);
+                Th.Text(g, tag, Th.Upper, found[i].label ? Th.Ind300 : Th.G400, tr, TextFormatFlags.HorizontalCenter);
+                Th.Text(g, found[i].text, Th.Body, Th.G200, new Rectangle(r.X + 78, r.Y, r.Width - 84, r.Height));
+            };
             results.ItemClick += async (i, e) => await Download(found[i]);
             info.SetBounds(24, 516, 500, 60);
             preview.SetBounds(548, 20, 160, 214);
@@ -287,9 +296,16 @@ namespace Kouki.Manager
         async void Find()
         {
             string q = search.Text; info.Value = () => L.S("Searching libretro-thumbnails...", "Buscando na libretro-thumbnails...", "Buscando en libretro-thumbnails..."); info.Invalidate();
-            found = await Task.Run(() => Labels.Candidatos(rom.Es, q, 40, Jobs.Log));
+            found = await Task.Run(() =>
+            {
+                var l = new List<(bool, string, string)>();
+                try { l.AddRange(Labels.LabelsCartucho(rom.Es, q, 20).Select(c => (true, c.Texto, c.Arquivo))); } catch (Exception ex) { Jobs.Log(ex.Message); }
+                l.AddRange(Labels.Candidatos(rom.Es, q, 40, Jobs.Log).Select(n2 => (false, n2, n2)));
+                return l;
+            });
             results.Reset();
             int n = found.Count;
+            if (n > 0 && Chosen == null && found[0].label) { results.Selected.Add(0); await Download(found[0]); } // the best label, shown at once
             info.Value = () => n > 0 ? L.S($"{n} covers. Click one to preview.", $"{n} capas. Clique para ver.", $"{n} carátulas. Haz clic para ver.")
                                      : L.S("Nothing found (no internet, or no covers for this console). Use \"Image from the PC\".",
                                            "Nada encontrado (sem internet, ou console sem capas). Use \"Imagem do PC\".",
@@ -312,14 +328,21 @@ namespace Kouki.Manager
             info.Invalidate();
         }
 
-        async Task Download(string name)
+        async Task Download((bool label, string text, string key) c)
         {
-            string url = Labels.UrlCapa(rom.Es, name);
-            if (url == null) return;
+            info.Value = () => L.S("Downloading...", "Baixando...", "Descargando..."); info.Invalidate();
             try
             {
-                byte[] d = await Task.Run(() => { using (var w = new WebClient()) return w.DownloadData(url); });
-                SetImage(Image.FromStream(new MemoryStream(d)), name);
+                Image img;
+                if (c.label) img = await Task.Run(() => (Image)Labels.BaixarLabelCartucho(rom.Es, c.key));
+                else
+                {
+                    string url = Labels.UrlCapa(rom.Es, c.key);
+                    if (url == null) return;
+                    byte[] d = await Task.Run(() => { using (var w = new WebClient()) return w.DownloadData(url); });
+                    img = Image.FromStream(new MemoryStream(d));
+                }
+                SetImage(img, c.text);
             }
             catch (Exception ex) { info.Value = () => ex.Message; info.Invalidate(); }
         }

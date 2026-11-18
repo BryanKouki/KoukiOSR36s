@@ -86,6 +86,14 @@ static class Tests
         try { safe = Card.Label(gone) == "" && Card.Total(gone) == -1 && Card.Free(gone) == -1; } catch { safe = false; }
         Ok(safe, "status bar: an unreadable drive gives blank values instead of crashing");
 
+        // cover dialog: the real cartridge label scans come first (offline index), PT names included
+        var lg = Labels.LabelsCartucho("gba", "Pokemon LeafGreen PT BR", 20);
+        Console.WriteLine("     LeafGreen labels: " + string.Join(" | ", lg.Take(4).Select(x => x.Texto)));
+        Ok(lg.Count > 0 && lg[0].Texto.Contains("LeafGreen"), "covers: cartridge label scans found for \"Pokemon LeafGreen PT BR\", LeafGreen first");
+        var esm = Labels.LabelsCartucho("gba", "Pokemon Esmeralda", 20);
+        Ok(esm.Count > 0 && esm[0].Texto.Contains("Emerald"), "covers: \"Pokemon Esmeralda\" finds the Emerald cartridge label");
+        Ok(Labels.LabelsCartucho("gamegear", "Sonic", 5).Count == 0, "covers: consoles without scans give no label (box covers only)");
+
         // 4) device and emulator classes
         var dev = Device.Read(card);
         Ok(dev.Recorded && dev.Soc == "Allwinner A33" && dev.Cores == 4 && dev.Mhz == 1200 && dev.RamMb == 494, "device read from koukios/device.txt");

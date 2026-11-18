@@ -185,7 +185,7 @@ namespace Kouki
             { "psx", new Corte { Tsv = "psx", Disco = true } },
         };
 
-        class Art { public Dictionary<string, string> Regioes = new Dictionary<string, string>(); }
+        class Art { public string Nome; public Dictionary<string, string> Regioes = new Dictionary<string, string>(); }
 
         class IndiceArt
         {
@@ -207,7 +207,7 @@ namespace Kouki
                         if (l.StartsWith("#")) continue;
                         var c = l.Split('\t');
                         if (c.Length < 3) continue;
-                        var art = new Art();
+                        var art = new Art { Nome = c[0] };
                         foreach (var par in c[2].Split(';'))
                         {
                             int i = par.IndexOf('=');

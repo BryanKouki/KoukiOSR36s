@@ -30,6 +30,46 @@ namespace Kouki
                       .Select(x => idx.PorNome[x.k].OrderBy(Regiao).First()).ToList();
         }
 
+        public class LabelCand { public string Texto, Arquivo; }
+
+        /// <summary>Real cartridge label scans (LaunchBox "Cart - Front", the same index "Fetch all covers" uses) for one game,
+        /// best match first, every region it has; empty for consoles without scans.</summary>
+        public static List<LabelCand> LabelsCartucho(string sisEs, string consulta, int max)
+        {
+            var r = new List<LabelCand>();
+            if (!Cortes.TryGetValue(sisEs, out var corte)) return r;
+            var idx = ObterArt(corte.Tsv);
+            string n = Apelido(Normalizar(consulta + ".x"));
+            var chaves = idx.PorNome.Keys.Select(k => new { k, p = Pontos(n, k) }).Where(x => x.p >= 40).OrderByDescending(x => x.p).Take(max).Select(x => x.k);
+            // the ROM's own region first, then the same order as "Fetch all covers" (AcharArt)
+            string pref = Regex.IsMatch(consulta, @"\((Europe|E)\)|\(Europe") ? "Europe" : Regex.IsMatch(consulta, @"\((Japan|J)\)|\(Japan") ? "Japan"
+                        : Regex.IsMatch(consulta, @"\(Brazil|PT.?BR", RegexOptions.IgnoreCase) ? "Brazil" : "North America";
+            var ordem = new List<string> { pref, "North America", "United States", "World", "Europe", "Brazil", "Japan" };
+            int Rank(string reg) { int i = ordem.IndexOf(reg); return i < 0 ? ordem.Count : i; }
+            foreach (var k in chaves)
+                foreach (var art in idx.PorNome[k])
+                    foreach (var reg in art.Regioes.OrderBy(x => Rank(x.Key)))
+                        if (!r.Any(x => x.Arquivo == reg.Value)) r.Add(new LabelCand { Texto = $"{art.Nome} ({reg.Key})", Arquivo = reg.Value });
+            return r.Take(max).ToList();
+        }
+
+        /// <summary>Downloads one scan and returns only its label, cut where Cartouche measured it for that cartridge.</summary>
+        public static Bitmap BaixarLabelCartucho(string sisEs, string arquivo)
+        {
+            var corte = Cortes[sisEs];
+            byte[] d;
+            using (var w = new WebClient()) d = w.DownloadData("https://images.launchbox-app.com/" + Uri.EscapeDataString(arquivo));
+            using (var scan = new Bitmap(new MemoryStream(d)))
+            {
+                Rectangle r;
+                if (corte.Disco) { int lado = Math.Min(scan.Width, scan.Height); r = new Rectangle((scan.Width - lado) / 2, (scan.Height - lado) / 2, lado, lado); }
+                else r = Rectangle.Intersect(new Rectangle(0, 0, scan.Width, scan.Height),
+                         new Rectangle((int)(corte.L * scan.Width), (int)(corte.T * scan.Height), (int)Math.Round(corte.W * scan.Width), (int)Math.Round(corte.H * scan.Height)));
+                if (r.Width < 8 || r.Height < 8) throw new InvalidDataException("scan too small");
+                return scan.Clone(r, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
+            }
+        }
+
         public static string UrlCapa(string sisEs, string nome) =>
             Libretro.TryGetValue(sisEs, out var lib) ? "https://thumbnails.libretro.com/" + Uri.EscapeDataString(lib) + "/Named_Boxarts/" + Uri.EscapeDataString(nome) : null;
 
