@@ -68,6 +68,7 @@ Administrator is asked for only while a card is being written, by a separate hel
 - Manager: no more crash after "Fetch all covers" when some games have no cover.
 - Manager: opens at once even with a large image remembered (the image is checked in the background).
 - Manager: English by default; the language you pick is remembered.
+- Manager: no more crash when Windows briefly refuses access to the card (being removed, written or checked).
 
 ### Notes
 
