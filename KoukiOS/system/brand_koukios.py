@@ -206,6 +206,12 @@ def swaps(fs):
         "/usr/share/icons/glos-logo.png": lambda d: png_exact(logos[316], len(d)),
         # short tap on the power button: KoukiOS power menu (koukios/power.sh; in a game, turns the screen off as before)
         "/etc/triggerhappy/triggers.d/power.conf": lambda d: text_padded("KEY_POWER 0 sh /home/player/koukios/power.sh\n", len(d)),
+        # volume keys: koukios/v.sh (mute also turns the amp off, the level survives a reboot); same length, 4 lines
+        "/etc/triggerhappy/triggers.d/volume.conf": lambda d: swap(d, b"/usr/local/bin/volstep.sh", b"/home/player/koukios/v.sh", 4),
+        # clock: player may run date as root (Settings > System > Date and time; launcher.sh restores the saved time).
+        # Takes the place of the duplicate "/usr/bin/evsieve" rule (Puppy and apps.puppy call plain "evsieve", still allowed)
+        "/etc/doas.conf": lambda d: swap(d, b"permit nopass player as root cmd /usr/bin/evsieve\n",
+                                         b"permit nopass player as root cmd date #          \n", 1),
     }
 
 

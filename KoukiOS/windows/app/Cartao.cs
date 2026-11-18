@@ -235,6 +235,80 @@ namespace Kouki
             return lista;
         }
 
+        /// <summary>
+        /// Applies the KoukiOS system patch (brand.bin) to a full-KoukiOS card that is already written, without erasing
+        /// anything: each chunk is written only if the card still has the ORIGINAL bytes (SHA-256) and skipped if it already
+        /// has ours. Anything else (another system or version) and nothing is written. Needs administrator.
+        /// </summary>
+        public static void AtualizarSistema(string letra, Action<string> log)
+        {
+            if (!EhAdmin()) throw new UnauthorizedAccessException("Precisa de administrador.");
+            string num = PowerShell($"(Get-Partition -DriveLetter {letra[0]}).DiskNumber").Trim();
+            if (!int.TryParse(num, out int n)) throw new IOException("Não achei o disco do cartão " + letra);
+            using (var leitura = AbrirDisco(n, false))
+            {
+                var aplicar = ConferirMarca(leitura, out int ja0);
+                if (aplicar.Count == 0) { log($"Sistema do cartão já atualizado ({ja0} trechos)."); return; }
+            }
+            using (var d = AbrirDisco(n, true)) AplicarMarca(d, log);
+        }
+
+        /// <summary>Chunks of brand.bin still to write (original bytes on the disk); throws if any chunk is neither ours nor the original.</summary>
+        public static List<(long, byte[])> ConferirMarca(Stream d, out int ja)
+        {
+            var aplicar = new List<(long, byte[])>();
+            ja = 0;
+            using (var r = new BinaryReader(Instalacao.Recurso("brand.bin")))
+            using (var sha = SHA256.Create())
+            {
+                if (Encoding.ASCII.GetString(r.ReadBytes(4)) != "KMRC" || r.ReadUInt32() != 1) throw new InvalidDataException("remendo inválido");
+                uint k = r.ReadUInt32();
+                for (uint i = 0; i < k; i++)
+                {
+                    long ofs = (long)r.ReadUInt64();
+                    int tam = (int)r.ReadUInt32();
+                    byte[] h = r.ReadBytes(32), novo = r.ReadBytes(tam), atual = LerAlinhado(d, ofs, tam);
+                    if (atual.SequenceEqual(novo)) ja++;
+                    else if (sha.ComputeHash(atual).SequenceEqual(h)) aplicar.Add((ofs, novo));
+                    else throw new InvalidDataException("Este cartão não é o goodluckOS Rhododendron gravado pelo KoukiOS Studio " +
+                                                        "(o trecho em " + ofs + " não confere). Nada foi alterado.");
+                }
+            }
+            return aplicar;
+        }
+
+        /// <summary>Checks every chunk first, then writes only the missing ones (sector-aligned, raw disks need it).</summary>
+        public static void AplicarMarca(Stream d, Action<string> log)
+        {
+            var aplicar = ConferirMarca(d, out int ja);
+            if (aplicar.Count == 0) { log($"Sistema do cartão já atualizado ({ja} trechos)."); return; }
+                foreach (var (ofs, novo) in aplicar)
+                {
+                    long a = ofs & ~511L;
+                    int len = (int)(((ofs + novo.Length - a) + 511) & ~511L);
+                    var bloco = new byte[len];
+                    d.Seek(a, SeekOrigin.Begin);
+                    LerTudo(d, bloco, len);
+                    Array.Copy(novo, 0, bloco, ofs - a, novo.Length);
+                    d.Seek(a, SeekOrigin.Begin);
+                    d.Write(bloco, 0, len);
+                    d.Flush();
+                }
+            log($"Sistema do cartão atualizado: {aplicar.Count} trechos novos, {ja} já estavam (teclas de volume e relógio).");
+        }
+
+        static byte[] LerAlinhado(Stream d, long ofs, int tam)
+        {
+            long a = ofs & ~511L;
+            int len = (int)(((ofs + tam - a) + 511) & ~511L);
+            var bloco = new byte[len];
+            d.Seek(a, SeekOrigin.Begin);
+            LerTudo(d, bloco, len);
+            var r = new byte[tam];
+            Array.Copy(bloco, ofs - a, r, 0, tam);
+            return r;
+        }
+
         /// <summary>Troca, em buf (bytes [pos, pos+n) da imagem), o bootlogo e os trechos da marca KoukiOS.</summary>
         internal static void SobreporBootlogo(PlanoGravacao p, byte[] buf, long pos, int n)
         {

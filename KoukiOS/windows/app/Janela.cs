@@ -21,6 +21,14 @@ namespace Kouki
         readonly Button btnCancelar = new Button { Text = "Cancelar", Enabled = false, Dock = DockStyle.Right, Width = 100 };
         CancellationTokenSource cancelar;
         readonly List<Control> travaveis = new List<Control>();
+        readonly List<Control> precisamCartao = new List<Control>(); // only enabled with a card (ROMS/HOME partition) present
+        readonly Label lblCartao = new Label { AutoSize = true, Padding = new Padding(8, 6, 0, 0), Font = new Font(SystemFonts.DefaultFont, FontStyle.Bold) };
+        bool ocupado;
+        string assinatura = "";
+        // aba 2: opções gravadas no koukios/config.txt do cartão (o carrossel lê ao abrir)
+        readonly ComboBox cmbDs = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
+        readonly ComboBox cmbInicio = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
+        bool lendoOpcoes;
 
         // aba 1
         readonly TextBox txtImagem = new TextBox { Width = 520 };
@@ -50,7 +58,11 @@ namespace Kouki
             var topo = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 38, Padding = new Padding(6) };
             var btnUnid = new Button { Text = "Atualizar", AutoSize = true };
             btnUnid.Click += (s, e) => PreencherUnidades();
-            topo.Controls.AddRange(new Control[] { new Label { Text = "Cartão (partição ROMS):", AutoSize = true, Padding = new Padding(0, 6, 0, 0) }, cmbUnidade, btnUnid });
+            topo.Controls.AddRange(new Control[] { new Label { Text = "Cartão (partição ROMS):", AutoSize = true, Padding = new Padding(0, 6, 0, 0) }, cmbUnidade, btnUnid, lblCartao });
+            // a card put in or taken out: Windows sends WM_DEVICECHANGE (WndProc); the timer covers readers that do not
+            var relogio = new System.Windows.Forms.Timer { Interval = 3000 };
+            relogio.Tick += (s, e) => { if (!ocupado && AssinaturaUnidades() != assinatura) PreencherUnidades(); };
+            relogio.Start();
             cmbUnidade.SelectedIndexChanged += (s, e) => AtualizarEstado();
             cmbUnidade.FormattingEnabled = true;
             cmbUnidade.Format += (s, e) =>
@@ -89,6 +101,13 @@ namespace Kouki
                 int i = Array.IndexOf(args, "--criar");
                 if (i >= 0 && i + 1 < args.Length) { txtImagem.Text = args[i + 1]; abas.SelectedIndex = 0; }
                 Log("KoukiOS Studio pronto. " + (Cartao.EhAdmin() ? "(administrador)" : ""));
+                int si = Array.IndexOf(args, "--sistema"); // reopened as administrator for "Atualizar o sistema do cartão"
+                if (si >= 0 && si + 1 < args.Length && Cartao.EhAdmin())
+                {
+                    abas.SelectedIndex = 1;
+                    string letra = args[si + 1];
+                    BeginInvoke(new Action(async () => await Executar("Atualizar o sistema do cartão", tk => Cartao.AtualizarSistema(letra, Log))));
+                }
             };
         }
 
@@ -124,13 +143,34 @@ namespace Kouki
 
         static FlowLayoutPanel Pagina() => new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(10), AutoScroll = true };
 
-        Button Botao(string t, EventHandler acao, bool destaque = false)
+        Button Botao(string t, EventHandler acao, bool destaque = false, bool cartao = true)
         {
             var b = new Button { Text = t, AutoSize = true, Padding = new Padding(8, 3, 8, 3) };
             if (destaque) b.Font = new Font(b.Font, FontStyle.Bold);
             b.Click += acao;
             travaveis.Add(b);
+            if (cartao) precisamCartao.Add(b);
             return b;
+        }
+
+        const int WM_DEVICECHANGE = 0x0219;
+        protected override void WndProc(ref Message m)
+        {
+            base.WndProc(ref m);
+            if (m.Msg == WM_DEVICECHANGE && !ocupado) BeginInvoke(new Action(PreencherUnidades));
+        }
+
+        static string AssinaturaUnidades() =>
+            string.Join("|", DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Removable && d.IsReady).Select(d => d.Name + d.VolumeLabel));
+
+        /// <summary>Card actions on only with a card; none while a job runs.</summary>
+        void AtualizarBotoes()
+        {
+            bool tem = cmbUnidade.SelectedItem is DriveInfo;
+            foreach (var c in travaveis) c.Enabled = !ocupado && (tem || !precisamCartao.Contains(c));
+            cmbDs.Enabled = cmbInicio.Enabled = !ocupado && tem;
+            lblCartao.Text = cmbUnidade.SelectedItem is DriveInfo d ? $"Cartão conectado: {d.Name.TrimEnd('\\')} ({d.VolumeLabel})" : "Nenhum cartão conectado";
+            lblCartao.ForeColor = tem ? Color.DarkGreen : Color.Firebrick;
         }
 
         static FlowLayoutPanel Linha(params Control[] cs)
@@ -150,7 +190,8 @@ namespace Kouki
         /// <summary>Roda um trabalho longo fora da janela, com progresso, cancelamento e erros no log.</summary>
         async Task Executar(string titulo, Action<CancellationToken> trabalho)
         {
-            foreach (var c in travaveis) c.Enabled = false;
+            ocupado = true;
+            AtualizarBotoes();
             btnCancelar.Enabled = true;
             cancelar = new CancellationTokenSource();
             Progresso(0);
@@ -168,7 +209,7 @@ namespace Kouki
             }
             finally
             {
-                foreach (var c in travaveis) c.Enabled = true;
+                ocupado = false;
                 btnCancelar.Enabled = false;
                 AtualizarEstado();
             }
@@ -189,6 +230,7 @@ namespace Kouki
             }
             if (sel < 0 && cmbUnidade.Items.Count > 0) sel = 0;
             cmbUnidade.SelectedIndex = sel;
+            assinatura = AssinaturaUnidades();
             AtualizarEstado();
         }
 
@@ -203,7 +245,27 @@ namespace Kouki
         void AtualizarEstado()
         {
             if (InvokeRequired) { BeginInvoke(new Action(AtualizarEstado)); return; }
-            lblEstado.Text = cmbUnidade.SelectedItem is DriveInfo d ? Instalacao.Estado(d.RootDirectory.FullName) : "Nenhum cartão escolhido.";
+            lblEstado.Text = cmbUnidade.SelectedItem is DriveInfo d ? Instalacao.Estado(d.RootDirectory.FullName) : "Nenhum cartão conectado.";
+            LerOpcoes();
+            AtualizarBotoes();
+        }
+
+        void GravarOpcao(string chave, string valor)
+        {
+            if (lendoOpcoes || !(cmbUnidade.SelectedItem is DriveInfo d)) return;
+            try { Instalacao.ConfigGravar(d.RootDirectory.FullName, chave, valor); Log($"config.txt: {chave} {valor}"); }
+            catch (Exception ex) { Log("Não consegui gravar o config.txt: " + ex.Message); }
+        }
+
+        void LerOpcoes()
+        {
+            lendoOpcoes = true;
+            string u = cmbUnidade.SelectedItem is DriveInfo d ? d.RootDirectory.FullName : null;
+            int.TryParse(u == null ? null : Instalacao.ConfigLer(u, "ds_emu"), out int ds);
+            cmbDs.SelectedIndex = Math.Max(0, Math.Min(2, ds));
+            cmbInicio.SelectedIndex = u != null && Instalacao.ConfigLer(u, "start_with") == "1" ? 1 : 0;
+            cmbInicio.Visible = u == null || Instalacao.Goodluck(u); // Puppy only exists on the full KoukiOS
+            lendoOpcoes = false;
         }
 
         // ---------- aba 1: criar cartão ----------
@@ -217,16 +279,16 @@ namespace Kouki
             {
                 using (var d = new OpenFileDialog { Title = "Imagem de FÁBRICA do cartão (.img)", Filter = "Imagens (*.img)|*.img|Todos (*.*)|*.*" })
                     if (d.ShowDialog(this) == DialogResult.OK) txtImagem.Text = d.FileName;
-            });
+            }, false, false);
             p.Controls.Add(new Label { Text = "Imagem de fábrica:", AutoSize = true });
             p.Controls.Add(Linha(txtImagem, btnImg));
             p.Controls.Add(new Label { Text = "Cartão de destino (TUDO nele será apagado):", AutoSize = true });
-            p.Controls.Add(Linha(cmbDisco, Botao("Atualizar", (s, e) => PreencherDiscos())));
+            p.Controls.Add(Linha(cmbDisco, Botao("Atualizar", (s, e) => PreencherDiscos(), false, false)));
             p.Controls.Add(chkEstrutura);
             p.Controls.Add(chkRomsFabrica);
             p.Controls.Add(chkKouki);
             p.Controls.Add(chkGato);
-            p.Controls.Add(Botao("Criar cartão", async (s, e) => await Criar(), true));
+            p.Controls.Add(Botao("Criar cartão", async (s, e) => await Criar(), true, false));
             t.Controls.Add(p);
             return t;
         }
@@ -329,6 +391,40 @@ namespace Kouki
                     if (File.Exists(f)) Process.Start("notepad.exe", $"\"{f}\""); else Log("Ainda não há log: o KoukiOS não rodou no aparelho.");
                 }),
                 Botao("Abrir pasta", (s, e) => { var u = Unidade(); if (u != null) Process.Start("explorer.exe", $"\"{u}\""); })));
+            // options the carousel also has (Settings > System); written in koukios/config.txt, read when it opens
+            cmbDs.Items.AddRange(new object[] { "DSperate rápido (padrão)", "DSperate seguro (se o rápido travar)", "DraStic (sua cópia, importada abaixo)" });
+            cmbInicio.Items.AddRange(new object[] { "KoukiOS (padrão)", "Puppy (menu clássico)" });
+            cmbDs.SelectedIndexChanged += (s, e) => GravarOpcao("ds_emu", cmbDs.SelectedIndex.ToString());
+            cmbInicio.SelectedIndexChanged += (s, e) => GravarOpcao("start_with", cmbInicio.SelectedIndex.ToString());
+            p.Controls.Add(Linha(new Label { Text = "Emulador de DS:", AutoSize = true, Width = 120, Padding = new Padding(0, 6, 0, 0) }, cmbDs));
+            p.Controls.Add(Linha(new Label { Text = "Iniciar com:", AutoSize = true, Width = 120, Padding = new Padding(0, 6, 0, 0) }, cmbInicio));
+            p.Controls.Add(Texto("Iniciar com Puppy: ao ligar abre o Puppy; a entrada \"KoukiOS\" do Puppy volta ao carrossel. " +
+                                 "Segurar B ao ligar sempre abre o Puppy, e o arquivo koukios\\DISABLED desliga o KoukiOS (para recuperar).", 820));
+            p.Controls.Add(Texto("KoukiOS completo: teclas de volume (mudo de verdade, volume lembrado) e relógio precisam do sistema " +
+                                 "atualizado. Isto troca só esses arquivos do sistema no cartão, sem apagar nada (pede administrador).", 820));
+            p.Controls.Add(Botao("Atualizar o sistema do cartão", async (s, e) =>
+            {
+                var u = Unidade();
+                if (u == null) return;
+                if (!Instalacao.Goodluck(u)) { Log("Só o cartão do KoukiOS completo (goodluckOS) tem esse sistema."); return; }
+                if (Cartao.EhAdmin()) { await Executar("Atualizar o sistema do cartão", tk => Cartao.AtualizarSistema(u, Log)); return; }
+                try { Process.Start(new ProcessStartInfo(Application.ExecutablePath, $"--sistema {u.Substring(0, 2)}") { Verb = "runas", UseShellExecute = true }); }
+                catch (Exception ex) { Log("Sem permissão de administrador: " + ex.Message); }
+            }));
+            p.Controls.Add(Botao("Importar DraStic da sua imagem de fábrica...", async (s, e) =>
+            {
+                var u = Unidade();
+                if (u == null) return;
+                if (MessageBox.Show(this, DraStic.Aviso, "DraStic", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+                string img = txtImagem.Text;
+                if (!File.Exists(img))
+                    using (var d = new OpenFileDialog { Title = "SUA imagem de fábrica do R36S (.img)", Filter = "Imagens (*.img)|*.img|Todos (*.*)|*.*" })
+                    {
+                        if (d.ShowDialog(this) != DialogResult.OK) return;
+                        img = d.FileName;
+                    }
+                await Executar("Importar DraStic", tk => DraStic.Importar(img, u, Log));
+            }));
             p.Controls.Add(Texto("Desinstalar: 1) clique em Desinstalar, 2) ligue o aparelho uma vez, 3) volte aqui e clique em Remover arquivos."));
             p.Controls.Add(Linha(
                 Botao("Desinstalar", async (s, e) => { var u = Unidade(); if (u != null) await Executar("Desinstalar", tk => Instalacao.Desinstalar(u, Log)); }),
@@ -358,6 +454,14 @@ namespace Kouki
                 bool baixar = chkBaixar.Checked, refazer = chkRefazer.Checked;
                 if (u != null) await Executar("Gerar labels", tk => Labels.Gerar(u, baixar, refazer, Log, Progresso, tk));
             }, true));
+            p.Controls.Add(Texto("Label errada ou faltando num jogo? Procure pelo nome (aceita \"Esmeralda\" para \"Emerald\"), identifique pela " +
+                                 "própria ROM (cabeçalho e CRC na lista No-Intro), escolha a capa vendo a prévia ou use uma imagem do PC. " +
+                                 "A escolha fica guardada e só o pack daquele console é refeito."));
+            p.Controls.Add(Botao("Procurar/Trocar label de um jogo...", (s, e) =>
+            {
+                var u = Unidade();
+                if (u != null) using (var j = new JanelaLabel(u, Log)) j.ShowDialog(this);
+            }));
             t.Controls.Add(p);
             return t;
         }

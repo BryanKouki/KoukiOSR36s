@@ -66,6 +66,8 @@ namespace Kouki
             {
                 Andar(Abs(raiz, ".config/retroarch/saves"), ".config/retroarch/saves", 3, null, uso);
                 Andar(Abs(raiz, ".config/retroarch/states"), ".config/retroarch/states", 3, null, uso);
+                Andar(Abs(raiz, "roms/nds"), "roms/nds", 0, null, uso);                            // DSperate: .sav next to the ROM
+                Andar(Abs(raiz, "koukios/drastic/backup"), "koukios/drastic/backup", 0, null, uso); // DraStic: .dsv
             }
             else
             {

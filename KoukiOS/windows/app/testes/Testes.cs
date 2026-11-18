@@ -62,6 +62,69 @@ static class Testes
         var d = File.ReadAllBytes(pack);
         Ok(d.Length == 12 + 8 + 32768 && BitConverter.ToUInt32(d, 12) == Labels.Fnv1a("Pokemon - Emerald Version (USA).gba"), "pack gba: 1 label, hash certo");
         Ok(Labels.Normalizar("Pokemon Esmeralda PT BR.gba") == "pokemon esmeralda", "normalização de nome");
+        // portrait box on a wide label (Master System 2.32): the whole cover, centred, border-colour bands, not stretched
+        using (var box = new System.Drawing.Bitmap(70, 100))
+        {
+            using (var g = System.Drawing.Graphics.FromImage(box)) { g.Clear(System.Drawing.Color.Blue); g.FillRectangle(System.Drawing.Brushes.Red, 5, 5, 60, 90); }
+            var t = Labels.Para565(box, 2.32, 0.5);
+            Func<int, int, int> px = (x, y) => t[(y * 128 + x) * 2] | (t[(y * 128 + x) * 2 + 1] << 8);
+            Ok(px(64, 64) == 0xF800 && px(2, 64) == 0x001F && px(125, 64) == 0x001F, "label: capa inteira sem esticar quando o corte perderia > 30%");
+        }
+        // label finder (offline parts): ROM header, CRC32, saving a choice with the user's crop
+        string romT = Path.Combine(tmp, "hdr.gba");
+        var hdrB = new byte[0x200];
+        System.Text.Encoding.ASCII.GetBytes("POKEMON EMERBPEE").CopyTo(hdrB, 0xA0);
+        File.WriteAllBytes(romT, hdrB);
+        Ok(Labels.Cabecalho(romT) == "POKEMON EMER (BPEE)", "label: nome do cabeçalho da ROM GBA: " + Labels.Cabecalho(romT));
+        File.WriteAllBytes(romT, System.Text.Encoding.ASCII.GetBytes("123456789"));
+        Ok(Labels.Crc32(romT) == 0xCBF43926, "CRC32 (valor de referência)");
+        string fakeCard = Path.Combine(tmp, "card_gl");
+        if (Directory.Exists(fakeCard)) Directory.Delete(fakeCard, true);
+        Directory.CreateDirectory(Path.Combine(fakeCard, ".local"));
+        File.WriteAllText(Path.Combine(fakeCard, ".local", "launcher.sh"), "/usr/bin/puppy\n");
+        Directory.CreateDirectory(Path.Combine(fakeCard, "roms", "gba"));
+        File.Copy(Path.Combine(roms, "gba", "Pokemon - Emerald Version (USA).gba"), Path.Combine(fakeCard, "roms", "gba", "Emerald.gba"));
+        using (var cover = new System.Drawing.Bitmap(100, 140))
+        {
+            using (var gr = System.Drawing.Graphics.FromImage(cover)) gr.Clear(System.Drawing.Color.Green);
+            Labels.Escolher(fakeCard, "gba", "Emerald.gba", cover, 0.0, log);
+        }
+        var packG = File.ReadAllBytes(Path.Combine(fakeCard, "koukios", "labels", "gba.pack"));
+        Ok(File.Exists(Path.Combine(fakeCard, "koukios", "labels_manual", "gba", "Emerald.png")) && BitConverter.ToUInt32(packG, 12) == Labels.Fnv1a("Emerald.gba"),
+           "label: escolha guardada em labels_manual e só o gba.pack refeito");
+        // config.txt keys written by the Studio, the rest kept
+        Instalacao.ConfigGravar(fakeCard, "lang", "en");
+        Instalacao.ConfigGravar(fakeCard, "ds_emu", "1");
+        Instalacao.ConfigGravar(fakeCard, "ds_emu", "2");
+        Ok(Instalacao.ConfigLer(fakeCard, "ds_emu") == "2" && Instalacao.ConfigLer(fakeCard, "lang") == "en" &&
+           File.ReadAllText(Path.Combine(fakeCard, "koukios", "config.txt")).Split('\n').Count(l => l.StartsWith("ds_emu")) == 1, "config.txt: chave trocada, resto mantido");
+        // DraStic from the factory image (ext4 /storage, read-only) to the full-KoukiOS card
+        DraStic.Importar(img, fakeCard, log);
+        string dr = Path.Combine(fakeCard, "koukios", "drastic");
+        var dBin = File.ReadAllBytes(Path.Combine(dr, "drastic"));
+        Ok(dBin.Length == 1385512 && dBin[0] == 0x7F && dBin[1] == (byte)'E' && File.Exists(Path.Combine(dr, "config", "drastic.cfg")) &&
+           File.Exists(Path.Combine(dr, "system", "drastic_bios_arm9.bin")) && Instalacao.ConfigLer(fakeCard, "ds_emu") == "2",
+           "DraStic copiado da imagem de fábrica (ELF de 1385512 B, config, system) e escolhido");
+        File.WriteAllText(Path.Combine(dr, "config", "drastic.cfg"), "minha config");
+        DraStic.Importar(img, fakeCard, log);
+        Ok(File.ReadAllText(Path.Combine(dr, "config", "drastic.cfg")) == "minha config", "DraStic: importar de novo mantém a config do usuário");
+        // "Atualizar o sistema do cartão": on a copy of the goodluckOS image (the card the Studio writes has the same bytes)
+        string glImg = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(img)), "..", "goodluck_base_a33_panel2", "goodluckOS-GA36-MB-A33-Rhododendron.img");
+        if (File.Exists(glImg))
+        {
+            string copia = Path.Combine(tmp, "gl.img");
+            File.Copy(glImg, copia, true);
+            var linhas = new System.Collections.Generic.List<string>();
+            using (var s = new FileStream(copia, FileMode.Open, FileAccess.ReadWrite)) Cartao.AplicarMarca(s, linhas.Add);
+            using (var s = new FileStream(copia, FileMode.Open, FileAccess.ReadWrite)) Cartao.AplicarMarca(s, linhas.Add);
+            Ok(linhas.Count == 2 && linhas[0].Contains("13 trechos novos") && linhas[1].Contains("já atualizado (13"), "sistema do cartão: aplica 13 trechos, 2ª vez nada: " + string.Join(" / ", linhas));
+            bool recusou = false;
+            try { using (var s = new FileStream(img, FileMode.Open, FileAccess.Read)) Cartao.ConferirMarca(s, out _); }
+            catch (InvalidDataException) { recusou = true; }
+            Ok(recusou, "sistema do cartão: imagem de fábrica (outro sistema) recusada sem escrever");
+            File.Delete(copia);
+        }
+        else Ok(false, "imagem goodluckOS não encontrada para o teste do sistema do cartão");
         // lista de ROMs para testar no aparelho (item 7)
         string lista = Roms.ListaTeste(roms, log);
         string csvTeste = File.ReadAllText(Path.Combine(roms, "koukios", "ROMS_TEST.csv"));
@@ -105,6 +168,18 @@ static class Testes
         Ok(File.ReadAllText(Path.Combine(sc, "gba", "Zelda (USA).srm")) == "v1" && Saves.Listar(sc).Count(x => x.Lote != null) == 2, "saves: restaurar backup do PC");
         try { Saves.RestaurarBackup(sc, spc, log); Ok(false, "saves: recusa pasta errada"); }
         catch (Exception e) { Ok(e.Message.Contains(Saves.PREFIXO_BACKUP), "saves: recusa pasta errada"); }
+
+        // 5a2) dsperate.ini: ours, already written back by DSperate (it adds [net]); reinstall refreshes only [padhotkeys]
+        {
+            string onCard = "# DSperate settings shipped by KoukiOS for the R36S (old header line)\n# more of the old header\n\n" +
+                            "[padhotkeys]\nmodifier = back\nquit = mod+start\npause = mod+north\n\n[net]\nmac_suffix = 7654371\n";
+            string ours = "# DSperate settings shipped by KoukiOS for the R36S (new header)\n\n[padhotkeys]\nmodifier = back\n" +
+                          "quit = mod+start\npause = mod+north\nlayout_next = +righttrigger\nlayout_prev = none\nscreen_swap = +lefttrigger\n";
+            string m = Instalacao.MergePadHotkeys(onCard, ours);
+            Ok(m.Contains("screen_swap = +lefttrigger") && m.Contains("mac_suffix = 7654371") && m.Contains("(new header)") &&
+               !m.Contains("old header") && m.Split(new[] { "[padhotkeys]" }, StringSplitOptions.None).Length == 2,
+               "dsperate.ini: hotkeys updated, DSperate's [net] kept");
+        }
 
         // 5b) bootlogo da imagem de fábrica
         Ok(Bootlogo(img, p), "bootlogo.bmp achado na FAT16 da imagem de fábrica");

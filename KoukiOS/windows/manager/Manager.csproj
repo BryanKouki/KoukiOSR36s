@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- KoukiOS Manager: .NET Framework 4.8 (part of Windows 10/11: nothing to install), one portable exe, owner-drawn UI
+       (no WebView). The card logic is the tested code of the old Studio (../app), compiled in. See DECISIONS.md. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>KoukiOS-Manager</AssemblyName>
+    <RootNamespace>Kouki.Manager</RootNamespace>
+    <ApplicationManifest>..\app\app.manifest</ApplicationManifest>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <Version>0.1.0</Version>
+    <Product>KoukiOS Manager</Product>
+    <DebugType>none</DebugType>
+    <Deterministic>true</Deterministic>
+    <PathMap>$(MSBuildProjectDirectory)=KoukiOS</PathMap>
+    <Optimize>true</Optimize>
+    <GenerateResourceUsePreserializedResources>false</GenerateResourceUsePreserializedResources>
+    <AutomaticallyUseReferenceAssemblyPackages>false</AutomaticallyUseReferenceAssemblyPackages>
+    <FrameworkPathOverride>$(WINDIR)\Microsoft.NET\Framework64\v4.0.30319</FrameworkPathOverride>
+    <EnableDefaultCompileItems>true</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Management" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.Net" />
+    <Reference Include="Microsoft.VisualBasic" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Remove="tests\**" />
+    <None Remove="tests\**" />
+    <Compile Include="..\app\Cartao.cs;..\app\Instalacao.cs;..\app\Labels.cs;..\app\LabelBusca.cs;..\app\Roms.cs;..\app\Saves.cs;..\app\DraStic.cs" />
+    <EmbeddedResource Include="..\app\resources\card.zip" LogicalName="card.zip" />
+    <EmbeddedResource Include="..\app\resources\consoles.txt" LogicalName="consoles.txt" />
+    <EmbeddedResource Include="..\app\resources\bootlogo.bmp" LogicalName="bootlogo.bmp" />
+    <EmbeddedResource Include="..\..\system\brand\brand.bin" LogicalName="brand.bin" />
+    <EmbeddedResource Include="..\app\resources\art\*.tsv" LogicalName="art/%(Filename).tsv" />
+  </ItemGroup>
+</Project>

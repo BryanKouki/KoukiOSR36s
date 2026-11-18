@@ -17,7 +17,7 @@ using System.Threading;
 
 namespace Kouki
 {
-    public static class Labels
+    public static partial class Labels
     {
         // pasta do ES -> sistema na libretro-thumbnails (tabela do R36S Studio)
         static readonly Dictionary<string, string> Libretro = new Dictionary<string, string>
@@ -290,25 +290,50 @@ namespace Kouki
         }
 
         // ---------- conversão para a textura (128x128 RGB565, proporção da label da mídia) ----------
-        static byte[] Para565(string arquivo, double proporcao, double ancoraY)
+        // crop only if >= 70% of the image stays; else the whole cover fits on its border colour, never stretched
+        // (a portrait Genesis/Master System box on a wide label keeps its title). Same rule as tools/pack_labels.py
+        const double KeepMin = 0.7;
+
+        public static byte[] Para565(string arquivo, double proporcao, double ancoraY)
         {
-            using (var orig = new Bitmap(arquivo))
+            using (var orig = new Bitmap(arquivo)) return Para565(orig, proporcao, ancoraY);
+        }
+
+        public static byte[] Para565(Bitmap orig, double proporcao, double ancoraY)
+        {
             using (var dst = new Bitmap(128, 128, PixelFormat.Format24bppRgb))
             {
                 int w = orig.Width, h = orig.Height;
-                Rectangle r;
-                if ((double)w / h > proporcao) { int nw = (int)Math.Round(h * proporcao); r = new Rectangle((w - nw) / 2, 0, nw, h); }
-                else
-                {
-                    int nh = (int)Math.Round(w / proporcao);
-                    int y = (int)Math.Round((h - nh) * ancoraY);
-                    r = new Rectangle(0, Math.Max(0, Math.Min(h - nh, y)), w, nh);
-                }
+                double asp = (double)w / h, keep = Math.Min(asp / proporcao, proporcao / asp);
                 using (var g = Graphics.FromImage(dst))
                 {
                     g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                     g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                    g.DrawImage(orig, new Rectangle(0, 0, 128, 128), r, GraphicsUnit.Pixel);
+                    if (keep >= KeepMin)
+                    {
+                        Rectangle r;
+                        if (asp > proporcao) { int nw = (int)Math.Round(h * proporcao); r = new Rectangle((w - nw) / 2, 0, nw, h); }
+                        else
+                        {
+                            int nh = (int)Math.Round(w / proporcao);
+                            int y = (int)Math.Round((h - nh) * ancoraY);
+                            r = new Rectangle(0, Math.Max(0, Math.Min(h - nh, y)), w, nh);
+                        }
+                        g.DrawImage(orig, new Rectangle(0, 0, 128, 128), r, GraphicsUnit.Pixel);
+                    }
+                    else
+                    {
+                        long sr = 0, sg = 0, sb = 0, n = 0;
+                        for (int i = 0; i < 16; i++)
+                            foreach (var p in new[] { orig.GetPixel(i * (w - 1) / 15, 0), orig.GetPixel(i * (w - 1) / 15, h - 1),
+                                                      orig.GetPixel(0, i * (h - 1) / 15), orig.GetPixel(w - 1, i * (h - 1) / 15) })
+                            { sr += p.R; sg += p.G; sb += p.B; n++; }
+                        g.Clear(Color.FromArgb((int)(sr / n), (int)(sg / n), (int)(sb / n)));
+                        // label space = (128*proporcao) x 128; the texture squeezes x by the proportion
+                        double s = Math.Min(128.0 * proporcao / w, 128.0 / h);
+                        float tw = (float)(w * s / proporcao), th = (float)(h * s);
+                        g.DrawImage(orig, new RectangleF((128 - tw) / 2, (128 - th) / 2, tw, th), new RectangleF(0, 0, w, h), GraphicsUnit.Pixel);
+                    }
                 }
                 var bd = dst.LockBits(new Rectangle(0, 0, 128, 128), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
                 var linha = new byte[bd.Stride * 128];
@@ -381,7 +406,8 @@ namespace Kouki
         }
 
         /// <summary>Gera os .pack de todos os sistemas do cartão. baixar: busca capas na internet para quem não tem.</summary>
-        public static void Gerar(string raiz, bool baixar, bool refazerCapas, Action<string> log, Action<double> progresso, CancellationToken cancelar)
+        public static void Gerar(string raiz, bool baixar, bool refazerCapas, Action<string> log, Action<double> progresso, CancellationToken cancelar,
+                                 string soSistema = null)
         {
             CarregarMidias();
             // covers downloaded by older versions (Portuguese folder name): moved once, nothing lost
@@ -391,7 +417,7 @@ namespace Kouki
             var consoles = Roms.Consoles();
             string roms = Instalacao.RaizRoms(raiz);
             var pastas = Directory.GetDirectories(roms).Select(Path.GetFileName)
-                .Where(p => consoles.ContainsKey(Roms.NomeEs(p)) && (!midiaDe.TryGetValue(Roms.NomeEs(p), out var md) || md != "-")).OrderBy(p => p).ToList();
+                .Where(p => (soSistema == null || p == soSistema) && consoles.ContainsKey(Roms.NomeEs(p)) && (!midiaDe.TryGetValue(Roms.NomeEs(p), out var md) || md != "-")).OrderBy(p => p).ToList();
             string saida = Path.Combine(raiz, "koukios", "labels");
             Directory.CreateDirectory(saida);
             int totalLabels = 0, baixadas = 0;
