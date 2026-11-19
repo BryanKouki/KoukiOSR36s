@@ -96,6 +96,7 @@ void cfg_load(const char *data_dir)
     cfg.log = 1; /* public build: Basic (errors and events only, no FPS line) */
 #endif
     cfg.dark = 1;
+    cfg.ds_emu = 1; /* DSperate safe: the default */
     cfg.aa = AA_PIXEL3;
     cfg.grad_auto = 1;
     cfg.pattern_scale = 100;
@@ -190,11 +191,11 @@ void cfg_save(void)
 
 /* ---------- tab items: the same array is used to draw and to navigate ---------- */
 /* same order as Socket; no RomM, Feedback or Dual Screen (the R36S has no network and no second screen) */
-enum { TAB_PLATFORMS, TAB_APPEARANCE, TAB_DISPLAY, TAB_CAROUSEL, TAB_GAMES, TAB_AUDIO, TAB_CONTROLS, TAB_SYSTEM, TAB_ABOUT, NTABS };
+enum { TAB_PLATFORMS, TAB_APPEARANCE, TAB_DISPLAY, TAB_CAROUSEL, TAB_GAMES, TAB_AUDIO, TAB_CONTROLS, TAB_SYSTEM, TAB_STATS, TAB_ABOUT, NTABS };
 static const char *const TABS[NTABS] = {"settings.tab.platforms", "settings.tab.appearance", "settings.tab.display", "settings.tab.carousel",
                                         "settings.tab.games", "settings.tab.audio", "settings.tab.controls", "settings.tab.system",
-                                        "settings.tab.about"};
-static const int TAB_ICONS[NTABS] = {ICO_JOYSTICK, ICO_BRUSH, ICO_MONITOR, ICO_CAROUSEL, ICO_FLOPPY, ICO_SOUND, ICO_GAMEPAD, ICO_POWER, ICO_INFO};
+                                        "settings.tab.stats", "settings.tab.about"};
+static const int TAB_ICONS[NTABS] = {ICO_JOYSTICK, ICO_BRUSH, ICO_MONITOR, ICO_CAROUSEL, ICO_FLOPPY, ICO_SOUND, ICO_GAMEPAD, ICO_POWER, ICO_CHART, ICO_INFO};
 /* zoneinfo names (goodluckOS has /usr/share/zoneinfo); the list fits one modal */
 const char *const TZ_NAMES[NTZ] = {"UTC", "America/Sao_Paulo", "America/Manaus", "America/Argentina/Buenos_Aires", "America/Mexico_City",
                                    "America/New_York", "America/Los_Angeles", "Europe/Lisbon", "Europe/Madrid"};
@@ -223,7 +224,7 @@ void tz_apply(void)
 
 enum { MOD_NONE, MOD_MATERIAL, MOD_PALETTE, MOD_RENDER, MOD_PATTERN, MOD_GRAD, MOD_AA, MOD_SAVE, MOD_TRASH, MOD_CONFIRM, MOD_LOG, MOD_LANG, MOD_SORT, MOD_FPS,
        MOD_START, MOD_DSEMU, MOD_TZ, MOD_CLOCK };
-enum { IT_LIST, IT_TOGGLE, IT_SLIDER, IT_SYSTEM, IT_SAVE, IT_BUTTON, IT_HIDDEN, IT_TRACK, IT_INFO };
+enum { IT_LIST, IT_TOGGLE, IT_SLIDER, IT_SYSTEM, IT_SAVE, IT_BUTTON, IT_HIDDEN, IT_TRACK, IT_INFO, IT_STAT };
 typedef struct {
     int kind, icon, modal, idx;
     const char *label;
@@ -338,6 +339,43 @@ static int build_items(void)
         it->var = &cfg.sens; it->min = 50; it->max = 200; it->step = 10; it->fmt = 2;
         it = new_item(&n, IT_SLIDER, -1, T("settings.stick_deadzone"));
         it->var = &cfg.deadzone; it->min = 5; it->max = 40; it->step = 5; it->fmt = 2;
+    } else if (tab == TAB_STATS) {
+        /* from games.txt: playtime and last played per game (Settings > Games > playtime must be on to count) */
+        uint32_t total = 0;
+        int played = 0, last = -1, top[8], ntop = 0;
+        for (int g = 0; g < ngames; g++) {
+            if (!game_play_s[g]) continue;
+            total += game_play_s[g];
+            played++;
+            if (last < 0 || game_last_t[g] > game_last_t[last]) last = g;
+            int k; /* insertion into the 8 most played, kept in order */
+            if (ntop < 8) k = ntop++;
+            else if (game_play_s[top[7]] >= game_play_s[g]) continue;
+            else k = 7;
+            for (; k > 0 && game_play_s[top[k - 1]] < game_play_s[g]; k--) top[k] = top[k - 1];
+            top[k] = g;
+        }
+        if (!played) new_item(&n, IT_INFO, -1, T("stats.empty"));
+        else {
+            it = new_item(&n, IT_STAT, -1, T("stats.total"));
+            snprintf(it->value, sizeof it->value, T("stats.total_value"), (unsigned)(total / 3600), (unsigned)(total / 60 % 60), played);
+            static char last_caption[128]; /* the caption must outlive build_items: when, then the game below it */
+            char when[32] = "";
+            time_t t = (time_t)game_last_t[last];
+            struct tm *lt = t >= 1577836800 ? localtime(&t) : NULL; /* before 2020: the clock was not set then */
+            if (lt) strftime(when, sizeof when, cfg.lang == LANG_EN ? "%Y-%m-%d %H:%M" : "%d/%m/%Y %H:%M", lt);
+            snprintf(last_caption, sizeof last_caption, "%s  ·  %s", T("stats.last"), when[0] ? when : T("stats.no_date"));
+            it = new_item(&n, IT_STAT, -1, last_caption);
+            snprintf(it->value, sizeof it->value, "%s", lib_str(games[last].name));
+            for (int i = 0; i < ntop; i++) {
+                int g = top[i];
+                char pt[32];
+                playtime_text(g, pt, sizeof pt);
+                it = new_item(&n, IT_STAT, -1, lib_str(games[g].name));
+                const char *sys = systems[games[g].sys_id].title[0] ? systems[games[g].sys_id].title : systems[games[g].sys_id].name;
+                snprintf(it->value, sizeof it->value, "%d.  %s  ·  %s", i + 1, pt, sys);
+            }
+        }
     } else if (tab == TAB_SYSTEM) {
         if (lib_goodluck) { /* full KoukiOS: what opens at power-on */
             it = new_item(&n, IT_LIST, ICO_RESTART, T("settings.start_with"));
@@ -379,7 +417,7 @@ static int build_items(void)
     return n;
 }
 
-static int item_height(const Item *it) { return it->kind == IT_SLIDER ? 62 : it->kind == IT_LIST || it->kind == IT_TOGGLE || it->kind == IT_HIDDEN || it->kind == IT_TRACK || it->kind == IT_INFO ? 42 : 36; }
+static int item_height(const Item *it) { return it->kind == IT_SLIDER ? 62 : it->kind == IT_LIST || it->kind == IT_TOGGLE || it->kind == IT_HIDDEN || it->kind == IT_TRACK || it->kind == IT_INFO || it->kind == IT_STAT ? 42 : 36; }
 
 /* ---------- springs and opening ---------- */
 static int spring_update(float *x, float *v, float target, float k, float eps, float dt)
@@ -628,7 +666,7 @@ void menu_button(int bt)
                 snd_play(SND_CONFIRM);
                 break;
             case IT_TRACK: snd_track_toggle(it->idx); snd_play(SND_CONFIRM); break;
-            case IT_INFO: break;
+            case IT_INFO: case IT_STAT: break;
             case IT_HIDDEN: game_hidden[it->idx] = 0; view_changed = 1; view_save(); snd_play(SND_CONFIRM); break;
             case IT_SYSTEM:
                 if (!cfg.hidden[it->idx] && visible_count() <= 1) snd_play(SND_ERROR); /* there is always one left */
@@ -713,6 +751,15 @@ static void draw_item(const Item *it, float x, float y, float w, float a, int fo
         if (it->modal == MOD_PALETTE) swatches(x + w - 100, y + 15, PAL, a);
         chevron(x + w - 36, y + 8, a);
         break;
+    case IT_STAT: /* Settings > Statistics: small caption, value under it; read only */
+        ui_box(x, y, w, h, 6, ca(c.line, a));
+        ui_font(FONT_S);
+        ui_truncate(txt, it->label, 44);
+        ui_text(x + 12, y + 4, txt, ca(c.soft, a));
+        ui_font(FONT_L);
+        ui_truncate(txt, it->value, 34);
+        ui_text(x + 12, y + 18, txt, ca(c.text, a));
+        break;
     case IT_INFO: /* a line of text in the list (e.g. empty music folder) */
         ui_box(x, y, w, h, 6, ca(c.line, a * 0.6f));
         ui_font(FONT_S);
@@ -795,7 +842,7 @@ static void draw_item(const Item *it, float x, float y, float w, float a, int fo
 static void draw_about(float x, float y, float a)
 {
     static const char *const L[] = {
-        "KoukiOS 0.1.0", "", "about.1", "about.2", "", "about.author", "", "about.licenses",
+        "KoukiOS 0.2.0", "", "about.1", "about.2", "", "about.author", "", "about.licenses",
     };
     PanelColors c = panel_colors();
     for (int i = 0; i < (int)(sizeof L / sizeof L[0]); i++) ui_text(x + 4, y + 8 + (float)i * 26, T(L[i]), ca(c.text, a));

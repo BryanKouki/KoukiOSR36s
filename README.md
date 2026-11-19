@@ -8,7 +8,7 @@ the emulator while you play.
 
 > **Tested on:** R36S clone, board **GA36-MB V1.2 20260416**, screen **panel 2**, factory image
 > `GA36-UDT-ARKOS-TF-R-20260825` (EmuELEC 4.7, shown as "ArkOS 2.0").
-> Status: **preview (v0.1)**. Everything below is checked on the PC with automated 640x480 captures (72 screens in
+> Status: **v0.2.0** (preview). Everything below is checked on the PC with automated 640x480 captures (72 screens in
 > each of 3 languages) and PASS/FAIL tests; the device test list is in [docs/TESTING.md](docs/TESTING.md) and what
 > still needs the device is in [docs/AUDIT.md](docs/AUDIT.md).
 
@@ -72,6 +72,9 @@ only at the moment of writing a card (a separate helper process); everything els
 - **Covers:** every game's label as the carousel shows it; fetch all automatically (libretro-thumbnails), or change
   one: fuzzy search with Portuguese/Spanish names ("Esmeralda" finds "Emerald"), identify by the ROM itself (header and
   CRC32 against the No-Intro list), preview, or an image from the PC with the crop you choose. Never stretched.
+  **Download: Label / Box** picks what is fetched (covers you chose by hand stay). On a KoukiOS complete card,
+  **Covers for: Puppy** does the same for Puppy's own covers (192x128, in `roms\<system>\icons`), with its own
+  label/box choice.
 - **Saves:** PC on one side, card on the other: send/bring (always a copy), convert `.srm` ↔ `.sav` ↔ `.dsv`
   (DraStic/DeSmuME footer), full backup and restore. A save replaced on the card goes to its trash.
 - **Settings:** your device (recorded by KoukiOS on the card) and each emulator classed LIGHT / MEDIUM / HEAVY for it.
@@ -107,14 +110,15 @@ On the full KoukiOS:
 
 **Nintendo DS**, chosen in Settings > System:
 
-- **DSperate fast** (default): GPL-3.0, ARM → ARMv7 recompiler, no BIOS needed, built with GCC 14.2 (NEON + JIT) by
-  `system/ds/build_dsperate.py --gcc`.
-- **DSperate safe:** a build without NEON kernels, for games that crash on the fast one.
+- **DSperate safe** (default): GPL-3.0, ARM → ARMv7 recompiler, no BIOS needed, built without NEON kernels.
+- **DSperate fast:** built with GCC 14.2 (NEON + JIT) by `system/ds/build_dsperate.py --gcc`.
 - **DraStic:** proprietary, never distributed here. The Manager can copy it from **your own** factory image to your
   card; until then the menu says it is not on the card.
 
-**SELECT+START** quits a DS game, **SELECT+X** opens DSperate's menu, **R2** changes the layout, **L2** swaps the
-screens (`.config/dsperate/dsperate.ini`). Without DSperate, KoukiOS falls back to RetroArch with the **desmume2015**
+**FN+START** quits a DS game, **FN+X** opens DSperate's menu, **FN+R1 / FN+L1** save / load, **FN+R2** fast
+forward, **R2** changes the layout (first the 13 screen positions of Advanced Drastic, then DSperate's own), **L2**
+swaps the screens (`.config/dsperate/dsperate.ini`). The same FN keys work in RetroArch games (FN+L2 rewinds NES,
+Game Boy and Mega Drive). Without DSperate, KoukiOS falls back to RetroArch with the **desmume2015**
 core (GPL-2.0), built by `system/ds/build_desmume.py`.
 
 ### Manually

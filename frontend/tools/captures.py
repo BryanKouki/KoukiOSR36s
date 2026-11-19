@@ -41,10 +41,10 @@ def shots(n_systems):
     out.append(("power_confirm", ("E", "A"), {}))
     # Settings opens on Appearance (tab 1); U goes to Platforms. Tabs: Platforms, Appearance, Display, Carousel,
     # Games, Audio, Controls, System, About
-    for t in range(9):
+    for t in range(10):
         nav = ("U",) if t == 0 else ("D",) * (t - 1)
         out.append((f"settings_tab{t}", ("Y",) + nav, {}))
-        if t < 8:
+        if t < 9:
             out.append((f"settings_tab{t}_items", ("Y",) + nav + ("R", "D"), {}))
     out.append(("settings_display_aa_modal", ("Y", "D", "R", "A"), {}))
     out.append(("settings_display_log_modal", ("Y", "D", "R", "D", "D", "D", "A"), {}))

@@ -144,5 +144,11 @@
  "system.start_hint1": "Volver: Puppy > KoukiOS.",
  "system.start_hint2": "Mantén B al encender: Puppy.",
  "ds.drastic_missing": "DraStic (no está en la tarjeta)",
- "system.drastic_hint": "DraStic: impórtalo en KoukiOS Manager > Ajustes."
+ "system.drastic_hint": "DraStic: impórtalo en KoukiOS Manager > Ajustes.",
+ "settings.tab.stats": "Status",
+ "stats.empty": "Aún sin tiempo de juego: juega algo (Ajustes > Juegos > Tiempo de juego activado).",
+ "stats.total": "Tiempo total de juego",
+ "stats.total_value": "%u h %02u min  ·  %d juegos",
+ "stats.last": "Jugado por última vez",
+ "stats.no_date": "(fecha desconocida: reloj sin ajustar)"
 }

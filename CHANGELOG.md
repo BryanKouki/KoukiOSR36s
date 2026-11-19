@@ -1,6 +1,42 @@
 # Changelog
 
-## v0.1.0 preview 2 — 2026-11-18
+## v0.2.0 — 2026-11-19
+
+### New
+
+- **FN is the hotkey in games** (full KoukiOS), in RetroArch and in DSperate: **FN+START** quits, **FN+X** opens the
+  emulator's menu, **FN+R1** / **FN+L1** save / load the state, **FN+R2** fast forward (held), **FN+L2** rewind (NES,
+  Game Boy and Mega Drive: on the A33 it is too heavy for the others). SELECT is the game's SELECT again. The system's
+  own FN combos stay: FN+volume brightness, FN+up the HUD, FN+down the audio output. goodluckOS gives SDL's "guide" to
+  SELECT and no name to FN, so DS games get a mapping with guide on FN.
+- **Manager, Covers for Puppy** (goodluckOS's own menu): on a KoukiOS complete card, **Covers for: Puppy** shows the
+  covers Puppy uses (`roms\<system>\icons\<game>.png`, 192x128). Fetch all, change one (search, identify by the ROM,
+  or an image from the PC) or remove it, with the same console and cover filters. Never stretched: cropped to fill
+  192x128 when 70% of the picture stays (the carousel's rule), else whole on a transparent background.
+- **Manager, Covers: label or box, for each system.** **Download: Label / Box** chooses what Fetch all brings, separately
+  for the KoukiOS carousel and for Puppy, kept on the card (`koukios\labels_manual\type.txt`, `koukios\puppy_type.txt`).
+  Switching redoes the covers Fetch all made; the ones you picked by hand stay (`chosen.txt`), and nothing is deleted
+  (labels and boxes are separate files: switching back brings them back). The Change cover window lists the chosen
+  kind first.
+- **The right game's art:** when a game is in the label index without a scan, a title that only contains its name no
+  longer stands in for it ("A Link to the Past" got the label of the hack "Parallel Worlds"); in Label mode such a game
+  gets its own box.
+- **The KoukiOS cat at boot on the full KoukiOS:** the Manager only put it on "Original + KoukiOS" cards (the old
+  Studio did both). Writing a KoukiOS complete card puts it again, and **Installation > Update the card's system**
+  puts it on a card already written, saving the original picture in `koukios\original\bootlogo.bmp`.
+- **The cat's ears are round:** the left ear's straight side and square corner are one curve now, and the right ear's
+  tip is a round arch instead of a flat top.
+- Manager, Import DraStic: asks for the factory image every time (it took the image chosen for writing cards), starting
+  in the folder of the last one.
+
+### Notes
+
+- For the cat on a full KoukiOS card already written: **Installation > Update the card's system** (administrator).
+- Update with **Installation > Update KoukiOS**: it writes the FN keys into RetroArch's settings and the gamepad's
+  profile, and refreshes DSperate's hotkeys; your other settings are kept.
+- Not verified on the device yet: the FN combos in RetroArch and DSperate, and Puppy showing the new covers.
+
+## v0.1.0-preview2 — 2026-11-18
 
 ### New: KoukiOS Manager (replaces KoukiOS Studio)
 
@@ -48,11 +84,14 @@ Administrator is asked for only while a card is being written, by a separate hel
 ### Full KoukiOS (goodluckOS base)
 
 - **Nintendo DS:**
-  - DSperate fast, built with GCC 14.2 (NEON + JIT), is the default;
-  - a safe build (no NEON kernels) for games that crash on the fast one;
+  - DSperate safe (no NEON kernels) is the default; DSperate fast, built with GCC 14.2 (NEON + JIT), can be chosen in
+    Settings > System > DS emulator;
   - DraStic from your own factory image (never distributed). Choosing DraStic when it is not on the card is now
     refused with a clear message, instead of silently running DSperate.
   - Hotkeys: SELECT+START quits, SELECT+X opens DSperate's menu, R2 changes the layout, L2 swaps the screens.
+  - DSperate layouts: the 13 screen positions of Advanced Drastic's flat views (stacked, side by side, large + small
+    in several corners, small over large, single, full screen), with no border, before DSperate's own layouts in
+    the R2 cycle. The small screen over the large one follows DSperate's `pip_alpha` (opacity).
   - Crash reports (signal, faulting instruction, memory) go to `koukios/game.log`.
 - **Volume:**
   - 0% is real silence: the amplifier is turned off too, so no hiss.
@@ -71,6 +110,44 @@ Administrator is asked for only while a card is being written, by a separate hel
 - Manager: no more crash when Windows briefly refuses access to the card (being removed, written or checked).
 - Manager, Change cover: the real cartridge label scans (GB, GBC, GBA, NES, SNES, N64, PS1) come first, the game's
   own region first, already cut to the label; box covers follow.
+- Manager, Fetch all covers: consoles with cartridge label scans always get the label, never the box. A name like
+  "Pokemon LeafGreen" no longer loses its label to a hack of the same name that has no scan.
+- Manager, ROMs: drop whole folders (subfolders too). A .zip/.iso/.bin takes the console its folder is named after
+  ("snes", "Super Nintendo", "gba"...), otherwise it asks once per folder; images and texts are left out.
+- DSperate on the full KoukiOS: the GPU zooms the DS screens (`[video] sink = renderer`) instead of the CPU scaling
+  every line, and frames are skipped only while the game is behind (`frameskip = 2`, adaptive). Added to existing
+  cards on reinstall only where the user has not set those keys.
+- DraStic: `koukios/drastic_env` (VAR=value lines) is passed to DraStic, to try display fixes on the device.
+- DraStic: A and B were swapped (in games and in its menu): its config came from the factory system, whose gamepad
+  numbers the buttons the other way round. Fixed once, the first time a DS game opens; a remapped file is left alone.
+- Manager, Fetch all covers: when no cover matches well, the first result of the same search the Change cover window
+  shows is used (a label first, else a box) and marked as approximate.
+- Manager, Covers: a **Cover filter** with check boxes (**With cover**, **No cover**, **Approximate (check)**), separate
+  from the console filter and combined with it, to find and fix those games quickly; choosing a cover
+  by hand takes a game off the approximate list, and **It's right** confirms a guessed cover without changing it. The
+  list lives on the card (`koukios/labels_manual/approx.txt`), so it can be checked any time, from any PC.
+- **Play status:** total playtime, the game played last (with its date) and the most played games, in the carousel
+  (Settings > Status) and in the Manager (Settings > Play status). Sessions from before the clock was set show
+  "date unknown" instead of a 1970 date.
+- DSperate hotkeys were lost on reinstall (SELECT+X menu, R2 layout, L2 swap): a comment in the new settings file
+  mentioned the section's name and the merge took it for the section. Fixed; a card missing them gets them back on
+  **Update KoukiOS**.
+- **DraStic on the full KoukiOS:** wrong colours and the picture cut into stripes are fixed. DraStic created its two
+  screens before choosing their colour format, so this system's SDL gave them a 32-bit format for 16-bit pictures
+  (turning "high resolution 3D" on recreated them, which is why it fixed the colours). A small library of ours,
+  loaded into your own DraStic, makes both screens 32-bit and converts DraStic's 16-bit picture itself (this system's
+  SDL has no 16-bit textures), and redraws the whole panel every frame (no leftovers at the edges). A
+  `koukios/drastic_dump` folder makes it save one frame there (DraStic's picture and the panel) to diagnose the display.
+- **DraStic screen views:** the 15 screen positions of Advanced Drastic at 640x480 (stacked, side by side, large +
+  small in several corners, see-through, single, full screen, sideways book), on KoukiOS's own backgrounds (6 styles).
+  In game: **R2** next view, **SELECT+R2** previous, **R3** swaps which screen is the large one, **SELECT+R3** next
+  background. The choice stays for the next game (`koukios/drastic_view`).
+- **Power menu closed as soon as the button was let go** (it could only be used while holding the button): the
+  full KoukiOS got the same press twice, from the system on release and from SDL on press, and the second one
+  closed the menu. Only the system's counts now; a tap opens it, another tap closes it.
+- Importing DraStic no longer switches the DS emulator to it; choose it in Settings > System > DS emulator.
+- Manager, Settings: **Sync the time with this PC** writes the PC's time and time zone to the card; the full KoukiOS
+  takes them at the next power-on (no internet needed).
 
 ### Notes
 

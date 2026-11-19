@@ -49,9 +49,11 @@ Ratios that matter on the device: SSAA's composition is ~4.6× Pixel 3x (it upsa
   Discs in 2D are a ring mesh. No SDF, no stretch: the label packer centre-crops to that proportion
   (shortcut: a few % of crop when a scan's proportion differs from the console's box; per-game proportion would need
   a field per entry in the KLBL pack).
-- **Boot cat**: the exact approved cat (`system/boot/cat_outline.bmp`, peeking from the right). The only change: its
-  outline was open where the drawing touched its frame (right-ear tip, left-ear side); `system/tools/gen_bootlogo.py`
-  closes both with 3 px strokes and asserts nothing else changed.
+- **Boot cat**: the approved cat (`system/boot/cat_outline.bmp`, peeking from the right). Changes only at the ears
+  (`system/tools/gen_bootlogo.py`, which asserts nothing else changed): the right ear's open tip is closed with a round
+  arch that continues both sides, and the left ear's square corner (a straight side meeting the top) is redrawn as one
+  curve, as the user asked ("não uma reta"). Written on every card type with KoukiOS, the full one included, and by
+  **Update the card's system** on a card already written (the original picture is saved in `koukios/original`).
 - **English code**: identifiers, comments, logs, file/folder names and config keys are English. Old config keys
   (`paleta`, `escuro`, ...), the old `DESLIGAR` file, `--dados/--raiz` and the old save/cover folders are still
   accepted or migrated once, so existing cards keep working.

@@ -16,7 +16,7 @@ FRONT = os.path.dirname(HERE)
 INST = os.path.join(os.path.dirname(FRONT), "installer")
 OUTPUT = os.path.join(INST, "card")
 DROPIN = "storage/.config/system.d/emustation.service.d/koukios.conf"
-VERSION = "0.1.0" + ("-debug" if os.environ.get("KOUKI_DEBUG") else "")  # sh build.sh installer / KOUKI_DEBUG=1 ...
+VERSION = "0.2.0" + ("-debug" if os.environ.get("KOUKI_DEBUG") else "")  # sh build.sh installer / KOUKI_DEBUG=1 ...
 
 CONF_ACTIVE = """# KoukiOS: carousel before EmulationStation. The '-' makes ES open even if KoukiOS fails.
 [Service]
@@ -116,6 +116,13 @@ if __name__ == "__main__":
         open(os.path.join(ini, "dsperate.ini"), "wb").write(data)
     else:
         print("WARNING: no DSperate (run KoukiOS/system/ds/build_dsperate.py); DS falls back to desmume2015")
+    # ours, loaded into the user's own DraStic by ds.sh (colours fix, screen views)
+    hook = os.path.join(build, "libkouki_drastic.so")
+    if os.path.exists(hook):
+        os.makedirs(os.path.join(gk, "bin"), exist_ok=True)
+        shutil.copy(hook, os.path.join(gk, "bin"))
+    else:
+        print("WARNING: no libkouki_drastic.so (run KoukiOS/system/ds/build_kouki_drastic.py); DraStic keeps its broken colours")
     opt = os.path.join(G, ".config", "retroarch", "config", "DeSmuME 2015")
     os.makedirs(opt, exist_ok=True)
     data = open(os.path.join(INST, "goodluck", "config_ds", "DeSmuME 2015.opt"), "rb").read().replace(b"\r\n", b"\n")

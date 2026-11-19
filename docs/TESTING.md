@@ -9,8 +9,13 @@ Se algo cair, traga `koukios\game.log` e `koukios\koukios.log` (partição KOUKI
 
 | # | Teste | Deve acontecer |
 |---|-------|----------------|
-| 1 | Mario Kart DS (150cc → copa), New Super Mario Bros., Pokémon HeartGold, ~5 min cada | Não cai. SELECT+X abre o menu do DSperate (ligue o FPS dele e anote), SELECT+START volta, R2 troca layout, L2 troca as telas |
+| 1 | Mario Kart DS (150cc → copa), New Super Mario Bros., Pokémon HeartGold, ~5 min cada | Não cai. SELECT+X abre o menu do DSperate (ligue o FPS dele e anote), SELECT+START volta, R2 troca layout (primeiro as 13 visões do Advanced Drastic, sem contorno, depois as do DSperate), L2 troca as telas |
+| 1c | FN num jogo do RetroArch (ex.: NES) e num de DS | FN+START sai, FN+X abre o menu do emulador, FN+R1 salva e FN+L1 carrega o estado, FN+R2 acelera segurando, FN+L2 volta no tempo (NES/GB/Mega Drive). SELECT sozinho é só SELECT |
+| 1d | Manager → Capas → Capas para: **Puppy**, Baixar: **Label** → Buscar todas; trocar para **Caixa** → Buscar todas; abrir o Puppy | Label do cartucho em `roms\<sistema>\icons`, 192x128, depois a caixa; as capas escolhidas à mão não mudam; o Puppy mostra as capas |
+| 1e | Manager → Instalação → **Atualizar o sistema do cartão**, depois ligar o aparelho | O gato do KoukiOS (orelhas arredondadas) na tela de abertura; `koukios\original\bootlogo.bmp` guardou a imagem anterior |
+| 1b | Menu de energia: um toque no botão de desligar, soltar | O menu fica aberto e anda com o direcional; outro toque fecha |
 | 2 | Se cair: Y → Sistema → Emulador de DS: **DSperate (seguro)** e repetir; depois **DraStic** se importou | `game.log` mostra qual rodou (`run: ...`) e, se cair, o bloco `crash:` |
+| 2b | Emulador de DS: **DraStic**, um jogo 3D (Mario Kart DS) | Cores certas logo de cara e sem faixas (sem mexer no "high resolution 3D"). R2 / SELECT+R2 trocam a visão (15), R3 troca qual tela é a grande, SELECT+R3 troca o fundo; sair e abrir outro jogo mantém a escolha. `game.log`: linha `ds.sh: DraStic with libkouki_drastic.so` |
 | 3 | Volume: baixar até 0 | Sem chiado nenhum (amp desligado). Subir: volta sem estalo |
 | 4 | Volume em 30% → desligar → ligar | Continua em 30% |
 | 5 | Menu de energia aberto + toque no liga/desliga (1, 2 e 3 toques) | Abre / fecha / abre; o carrossel nunca reinicia |

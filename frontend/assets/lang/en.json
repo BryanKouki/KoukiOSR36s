@@ -144,5 +144,11 @@
  "system.start_hint1": "Back to KoukiOS: Puppy > KoukiOS.",
  "system.start_hint2": "Hold B at power-on: Puppy.",
  "ds.drastic_missing": "DraStic (not on the card)",
- "system.drastic_hint": "DraStic: import it in KoukiOS Manager > Settings."
+ "system.drastic_hint": "DraStic: import it in KoukiOS Manager > Settings.",
+ "settings.tab.stats": "Stats",
+ "stats.empty": "No playtime yet: play a game (Settings > Games > Playtime on).",
+ "stats.total": "Total playtime",
+ "stats.total_value": "%u h %02u min  ·  %d games",
+ "stats.last": "Last played",
+ "stats.no_date": "(date unknown: clock not set then)"
 }

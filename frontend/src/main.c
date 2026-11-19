@@ -1005,7 +1005,10 @@ int main(int argc, char **argv)
                 case SDLK_w: case SDLK_PAGEDOWN: bt = BT_R; break;
                 case SDLK_m: bt = BT_SELECT; break;
                 case SDLK_ESCAPE: bt = BT_START; break;
-                case SDLK_POWER: case SDLK_p: power_request = 1; break;
+                /* goodluckOS: the tap comes from triggerhappy on release (SIGUSR1); SDL's key-down of the same press
+                 * would open the menu and the release close it at once, so only the factory system takes it from SDL */
+                case SDLK_POWER: if (!lib_goodluck) power_request = 1; break;
+                case SDLK_p: power_request = 1; break;
                 case SDLK_VOLUMEUP: case SDLK_VOLUMEDOWN: /* physical volume keys (logged) */
                     vol_before = vol_get();
                     vol_dir = e.key.keysym.sym == SDLK_VOLUMEUP ? 1 : -1;
