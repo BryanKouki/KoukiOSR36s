@@ -32,7 +32,7 @@ namespace Kouki.Manager
 
     public class MainForm : Form
     {
-        public static string Version = "0.1.0";
+        public static string Version = "0.2.0";
         readonly Panel side = new Panel { Dock = DockStyle.Left, Width = 256, BackColor = Th.Side };
         readonly Panel content = new Panel { Dock = DockStyle.Fill, BackColor = Th.Bg };
         readonly StatusBar status = new StatusBar { Dock = DockStyle.Bottom, Height = 48 };

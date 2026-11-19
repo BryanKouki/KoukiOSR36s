@@ -1,9 +1,13 @@
 """Generates system/boot/bootlogo.bmp: the KoukiOS cat (white line art on black) peeking from the right edge, 640x480.
 
 PC only (Pillow). Usage: python gen_bootlogo.py
-The art is system/boot/cat_outline.bmp (the approved cat, exact). The only change: the outline was cut where the
-drawing touched its own frame, leaving the tip of the right ear open (top) and a gap in the left ear (left side).
-Both are closed here with strokes of the same width (3 px). 24-bit BMP, same size as the factory one (921,654 bytes).
+The art is system/boot/cat_outline.bmp (the approved cat). Changes, all at the ears:
+- right ear: the outline was cut where the drawing touched its frame, leaving the tip open; it is closed with a round
+  arch that continues both sides (no flat top);
+- left ear: its outer side went straight up and met the top in a square corner; that corner is redrawn as one curve,
+  the side bowing out a little and rounding into the top (as asked: "a orelha do gato tipo assim, não uma reta").
+Strokes are the art's own width (3 px), drawn 4x larger and reduced. 24-bit BMP, same size as the factory one
+(921,654 bytes).
 """
 import os
 import sys
@@ -14,16 +18,31 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from brand_koukios import SYSTEM_DIR  # noqa: E402
 
 W, H, MARGIN, S = 640, 480, 0.05, 4  # S: supersampling for the new strokes
+LEFT_EAR = (300, 160, 348, 221)  # the square corner: erased, then redrawn as a curve (x0, y0, x1, y1), nothing else in it
+RIGHT_EAR = (556, 30, 604, 47)   # the open tip and the cut ends of its sides: erased, then one arch from lower down
 
 
-def close_tips(img):
+def bezier(p0, p1, p2, p3, n=64):
+    return [tuple((1 - t) ** 3 * a + 3 * (1 - t) ** 2 * t * b + 3 * (1 - t) * t ** 2 * c + t ** 3 * d
+                  for a, b, c, d in zip(p0, p1, p2, p3)) for t in (i / n for i in range(n + 1))]
+
+
+def round_ears(img):
+    img = img.copy()
+    img.paste(0, LEFT_EAR)
+    img.paste(0, RIGHT_EAR)
     big = Image.new("L", (W * S, H * S), 0)
     d = ImageDraw.Draw(big)
-    # right ear: the two sides stop at y=40 (x 575 and 583); a rounded tip joins them
-    tip = [(569, 42.5), (572, 39.5), (575.5, 37.8), (579, 37.3), (582.5, 37.8), (586, 39.5), (589, 42.5)]
-    d.line([(x * S, y * S) for x, y in tip], fill=255, width=3 * S, joint="curve")
-    # left ear: the outer side is a 1 px column at x=314 with a hole at y 175..186; same 3 px stroke there
-    d.line([(315.5 * S, 168 * S), (315.5 * S, 204 * S)], fill=255, width=3 * S)
+
+    def stroke(pts, width):
+        d.line([(x * S, y * S) for x, y in pts], fill=255, width=round(width * S), joint="curve")
+
+    # right ear: its sides are ~4 px thick; at y 47 their centres are x 563.5 and 595.5, rising at dx/dy 1.05 (left)
+    # and 1.2 (right). The arch leaves each one along its own direction: a round tip, no flat top, no step
+    stroke(bezier((563.5, 47.5), (576, 35.5), (581.5, 35.5), (595.5, 47.5)), 4.2)
+    # left ear: from the lower side (centre x 321.5 at y 221, going up-left at dx/dy 0.45) bowing out to x ~310, then
+    # round into the top line at x 348 (centre y 168.5, nearly level)
+    stroke(bezier((321.5, 221.5), (299, 196), (303, 167.5), (349, 168.5)), 3)
     add = big.resize((W, H), Image.LANCZOS).point(lambda v: 255 if v > 110 else 0)
     return Image.composite(Image.new("L", (W, H), 255), img, add)
 
@@ -45,12 +64,16 @@ def connected(img, a, b):
 if __name__ == "__main__":
     art = Image.open(os.path.join(SYSTEM_DIR, "boot", "cat_outline.bmp")).convert("L")
     before = art.copy()
-    cat = close_tips(art)
-    # self-check: the two sides of each ear are now one stroke, and nothing else of the art changed
-    assert not connected(before, (568, 40), (590, 40)) and connected(cat, (568, 40), (590, 40)), "right ear tip"
-    assert not connected(before, (314, 174), (314, 187)) and connected(cat, (314, 174), (314, 187)), "left ear side"
+    cat = round_ears(art)
+    # self-check: each ear is one closed stroke, the square corner is gone, nothing else of the art changed
+    assert not connected(before, (562, 48), (597, 48)) and connected(cat, (562, 48), (597, 48)), "right ear tip"
+    assert connected(cat, (323, 224), (355, 170)), "left ear: lower side joined to the top"
+    assert cat.getpixel((315, 168)) == 0 and cat.getpixel((315, 190)) == 0, "left ear: the square corner is still there"
+    assert min(x for y in range(175, 215) for x in range(300, 330) if cat.getpixel((x, y)) > 128) <= 312, "left ear: no bow"
+    top = [y for y in range(30, 45) if cat.getpixel((579, y)) > 128][0]
+    flat = sum(1 for x in range(570, 590) if cat.getpixel((x, top)) > 128)
     changed = [(x, y) for y in range(H) for x in range(W) if cat.getpixel((x, y)) != before.getpixel((x, y))]
-    assert all(560 <= x <= 600 and 30 <= y <= 50 or 310 <= x <= 320 and 160 <= y <= 210 for x, y in changed), "art changed"
+    assert all(554 <= x <= 606 and 28 <= y <= 50 or 295 <= x <= 352 and 158 <= y <= 224 for x, y in changed), "art changed"
     box = cat.getbbox()
     assert box[1] >= H * MARGIN, f"ear tip above the safe area: {box}"
     screen = Image.merge("RGB", (cat, cat, cat))
@@ -58,4 +81,4 @@ if __name__ == "__main__":
     screen.save(out, "BMP")
     assert os.path.getsize(out) == 921654, os.path.getsize(out)
     screen.save(os.path.join(SYSTEM_DIR, "boot", "splash.png"))
-    print(f"{out}: cat {box}, {len(changed)} pixels added")
+    print(f"{out}: cat {box}, {len(changed)} pixels changed (right ear tip {flat} px across its top)")

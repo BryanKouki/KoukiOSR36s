@@ -18,7 +18,24 @@ namespace Kouki.Manager
         readonly KGrid optList = new KGrid { ItemHeight = 70, Gap = 4 }, restList = new KGrid { ItemHeight = 70, Gap = 4 };
         readonly KDropdown profile = new KDropdown(), dsEmu = new KDropdown(), startWith = new KDropdown();
         readonly KButton optimise, restore, drastic;
-        KLabel kNote;
+        KLabel kNote, statText;
+        readonly KBox statBox = new KBox { Glyph = Th.IcoPulse, GlyphColor = Th.Green400 };
+        readonly KGrid statList = new KGrid { ItemHeight = 46, Gap = 4 };
+        List<PlayStat> stats = new List<PlayStat>();
+
+        string StatSummary()
+        {
+            if (!Card.Present) return L.S("Plug in the card.", "Conecte o cartão.", "Conecta la tarjeta.");
+            if (stats.Count == 0) return L.S("No playtime recorded on this card yet (the carousel counts it: Settings > Games > Playtime).",
+                                             "Nenhum tempo de jogo registrado neste cartão ainda (o carrossel conta: Ajustes > Jogos > Tempo de jogo).",
+                                             "Aún no hay tiempo de juego en esta tarjeta (el carrusel lo cuenta: Ajustes > Juegos > Tiempo de juego).");
+            long total = stats.Sum(x => x.Seconds);
+            var last = stats.OrderByDescending(x => x.Last).First();
+            return L.S($"Total: {Stats.Time(total)} in {stats.Count} games.   Last played: {last.Name} ({Stats.Date(last)}).",
+                       $"Total: {Stats.Time(total)} em {stats.Count} jogos.   Jogado por último: {last.Name} ({Stats.Date(last)}).",
+                       $"Total: {Stats.Time(total)} en {stats.Count} juegos.   Jugado por última vez: {last.Name} ({Stats.Date(last)}).");
+        }
+        KButton syncClock;
         Device dev = new Device();
         List<Emulator> factory = new List<Emulator>(), optimised = new List<Emulator>();
         Dictionary<string, Profile> cur = new Dictionary<string, Profile>();
@@ -40,6 +57,25 @@ namespace Kouki.Manager
             devText = new KLabel(() => DevText(), Th.Body, Th.G300, true);
             devBox.Controls.Add(devText);
             Add(devBox);
+            // play status (koukios/games.txt): total, last played, the most played; same data as the carousel's Status tab
+            statBox.Title = () => L.S("Play status", "Status de jogo", "Estado de juego");
+            statText = new KLabel(() => StatSummary(), Th.Body, Th.G300, true);
+            statList.Count = () => Math.Min(10, stats.Count);
+            statList.MultiSelect = false;
+            statList.Empty = () => "";
+            statList.DrawItem = (g, i, r, h, sel) =>
+            {
+                var p = stats[i];
+                Th.Fill(g, r, 10, Th.Bg);
+                Th.Text(g, (i + 1) + ".", Th.Bold, Th.Ind300, new Rectangle(r.X + 12, r.Y, 30, r.Height));
+                string t = Stats.Time(p.Seconds);
+                int tw = Th.Width(t, Th.Bold) + 8;
+                Th.Text(g, p.Name, Th.Bold, Th.White, new Rectangle(r.X + 44, r.Y + 4, r.Width - 64 - tw, 20));
+                Th.Text(g, p.Console + "  ·  " + Stats.Date(p), Th.Small, Th.G500, new Rectangle(r.X + 44, r.Y + 24, r.Width - 64 - tw, 16));
+                Th.Text(g, t, Th.Bold, Th.G200, new Rectangle(r.Right - tw - 12, r.Y, tw, r.Height), TextFormatFlags.Right);
+            };
+            statBox.Controls.Add(statText); statBox.Controls.Add(statList);
+            Add(statBox);
             optBox.Title = () => L.S("Optimise emulators", "Otimizar Emuladores", "Optimizar emuladores");
             restBox.Title = () => L.S("Restore to original", "Restaurar para Original", "Restaurar al original");
             Add(optBox); Add(restBox);
@@ -92,7 +128,7 @@ namespace Kouki.Manager
             kBox.Title = () => "KoukiOS";
             Add(kBox);
             dsEmu.Caption = () => L.S("DS emulator", "Emulador de DS", "Emulador de DS");
-            dsEmu.Items = () => new[] { L.S("DSperate fast (default)", "DSperate rápido (padrão)", "DSperate rápido (predeterminado)"), L.S("DSperate safe (if the fast one crashes)", "DSperate seguro (se o rápido travar)", "DSperate seguro (si el rápido falla)"),
+            dsEmu.Items = () => new[] { L.S("DSperate fast", "DSperate rápido", "DSperate rápido"), L.S("DSperate safe (default)", "DSperate seguro (padrão)", "DSperate seguro (predeterminado)"),
                                         HasDrastic() ? L.S("DraStic (your copy)", "DraStic (sua cópia)", "DraStic (tu copia)")
                                                      : L.S("DraStic (not on the card yet)", "DraStic (ainda não está no cartão)", "DraStic (aún no está en la tarjeta)") };
             dsEmu.Changed += async () =>
@@ -111,6 +147,24 @@ namespace Kouki.Manager
             startWith.Changed += () => SetOpt("start_with", startWith.Index.ToString());
             drastic = new KButton(() => L.S("Import DraStic from your factory image...", "Importar DraStic da sua imagem de fábrica...", "Importar DraStic de tu imagen de fábrica..."), Th.IcoDownload, KStyle.Secondary);
             drastic.Click += async (s, e) => { await ImportDrastic(); Load(); };
+            syncClock = new KButton(() => L.S("Sync the time with this PC", "Sincronizar horário com o PC", "Sincronizar la hora con este PC"), Th.IcoRefresh, KStyle.Secondary);
+            syncClock.Click += (s, e) =>
+            {
+                try
+                {
+                    var now = DateTimeOffset.Now;
+                    string tz = Instalacao.SincronizarRelogio(Card.Root, now, TimeZoneInfo.Local);
+                    Jobs.Log("clock: " + now.ToString("yyyy-MM-dd HH:mm") + (tz != null ? " " + tz : ""));
+                    Dlg.Info(this, L.S("Time", "Horário", "Hora"),
+                        L.S($"Saved on the card: {now:yyyy-MM-dd HH:mm}" + (tz != null ? $", time zone {tz}." : ". Your Windows time zone is not in the handheld's list: pick it in Settings > System > Time zone.") +
+                                " The handheld takes this time when it is powered on (do it soon: the minutes until then are not counted).",
+                            $"Gravado no cartão: {now:dd/MM/yyyy HH:mm}" + (tz != null ? $", fuso {tz}." : ". O fuso do Windows não está na lista do aparelho: escolha em Ajustes > Sistema > Fuso horário.") +
+                                " O aparelho pega esta hora ao ligar (ligue logo: os minutos até lá não contam).",
+                            $"Guardado en la tarjeta: {now:dd/MM/yyyy HH:mm}" + (tz != null ? $", zona {tz}." : ". La zona de Windows no está en la lista de la consola: elígela en Ajustes > Sistema > Zona horaria.") +
+                                " La consola toma esta hora al encenderse (enciéndela pronto: los minutos hasta entonces no cuentan)."));
+                }
+                catch (Exception ex) { Dlg.Error(this, L.S("Time", "Horário", "Hora"), ex.Message); }
+            };
             BuildNote();
         }
 
@@ -124,9 +178,15 @@ namespace Kouki.Manager
                                                       "O DraStic é PROPRIETÁRIO; o KoukiOS não o distribui. Isto só copia o DraStic que veio no SEU aparelho, da SUA imagem de fábrica, para o SEU cartão (koukios\\drastic). Não compartilhe essa pasta.",
                                                       "DraStic es PROPIETARIO; KoukiOS no lo distribuye. Esto solo copia el DraStic que vino con TU consola, desde TU imagen de fábrica, a TU tarjeta (koukios\\drastic). No compartas esa carpeta."),
                                  L.S("Continue", "Continuar", "Continuar"), true)) return false;
-                string img = Prefs.Get("image", "");
-                if (!File.Exists(img))
-                    using (var d = new OpenFileDialog { Filter = "*.img|*.img|*.*|*.*" }) { if (d.ShowDialog(this) != DialogResult.OK) return false; img = d.FileName; }
+                // asked every time (the factory image, not the one chosen for writing cards); starts where the last one was
+                string img, last = Prefs.Get("drastic_image", "");
+                using (var d = new OpenFileDialog { Filter = "*.img|*.img|*.*|*.*", Title = L.S("Your factory image (with DraStic)", "Sua imagem de fábrica (com o DraStic)", "Tu imagen de fábrica (con DraStic)") })
+                {
+                    if (File.Exists(last)) { d.InitialDirectory = Path.GetDirectoryName(last); d.FileName = Path.GetFileName(last); }
+                    if (d.ShowDialog(this) != DialogResult.OK) return false;
+                    img = d.FileName;
+                }
+                Prefs.Save("drastic_image", img);
                 string u = Card.Root, im = img;
                 bool ok = await Jobs.Run("DraStic", tk => DraStic.Importar(im, u, Jobs.Log));
                 return ok && HasDrastic();
@@ -138,7 +198,7 @@ namespace Kouki.Manager
                                          "Iniciar com Puppy: ao ligar abre o Puppy, e a entrada \"KoukiOS\" do Puppy volta. Segurar B ao ligar sempre abre o Puppy; o arquivo koukios\\DISABLED desliga o KoukiOS.",
                                          "Iniciar con Puppy: al encender se abre Puppy y su entrada \"KoukiOS\" vuelve. Mantener B al encender siempre abre Puppy; el archivo koukios\\DISABLED desactiva KoukiOS."),
                                  Th.Small, Th.G400, true);
-            foreach (Control c in new Control[] { dsEmu, startWith, drastic, kNote }) kBox.Controls.Add(c);
+            foreach (Control c in new Control[] { dsEmu, startWith, drastic, syncClock, kNote }) kBox.Controls.Add(c);
         }
 
         string DevText()
@@ -197,7 +257,7 @@ namespace Kouki.Manager
             optimise.Enabled = Card.Full && optList.Selected.Count > 0 && !Jobs.Busy;
             restore.Enabled = Card.Full && restList.Selected.Count > 0 && !Jobs.Busy;
             optList.Enabled = restList.Enabled = profile.Enabled = Card.Full && !Jobs.Busy;
-            dsEmu.Enabled = drastic.Enabled = Card.HasKouki && Card.Full && !Jobs.Busy;
+            dsEmu.Enabled = drastic.Enabled = syncClock.Enabled = Card.HasKouki && Card.Full && !Jobs.Busy;
             startWith.Enabled = Card.Full && !Jobs.Busy;
         }
 
@@ -205,12 +265,14 @@ namespace Kouki.Manager
         {
             string u = Card.Root;
             dev = Device.Read(u);
+            stats = Stats.Read(u);
+            statList.Reset();
             cur = Card.Full ? Emu.Current(u) : new Dictionary<string, Profile>();
             factory = Emu.All.Where(e => !cur.ContainsKey(e.Id)).ToList();
             optimised = Emu.All.Where(e => cur.ContainsKey(e.Id)).ToList();
             optList.Reset(); restList.Reset();
             reading = true;
-            int.TryParse(u == null ? null : Instalacao.ConfigLer(u, "ds_emu"), out int ds);
+            if (!int.TryParse(u == null ? null : Instalacao.ConfigLer(u, "ds_emu"), out int ds)) ds = 1; // DSperate safe, the default
             dsEmu.Index = dsPrev = Math.Max(0, Math.Min(2, ds));
             startWith.Index = u != null && Instalacao.ConfigLer(u, "start_with") == "1" ? 1 : 0;
             reading = false;
@@ -230,6 +292,12 @@ namespace Kouki.Manager
             int iw = f.W - 40, dh = devText.Measure(iw);
             devText.SetBounds(20, devBox.HeaderHeight + 14, iw, dh);
             f.Put(devBox, devBox.HeaderHeight + dh + 28, 20);
+            int sh = statText.Measure(iw), sy = statBox.HeaderHeight + 14;
+            statText.SetBounds(20, sy, iw, sh); sy += sh + 10;
+            int srows = Math.Min(10, stats.Count);
+            statList.Visible = srows > 0;
+            if (srows > 0) { statList.SetBounds(12, sy, f.W - 24, srows * 50); sy += srows * 50 + 8; }
+            f.Put(statBox, sy + 12, 20);
             // optimise list
             int nh = note.Measure(iw), y = optBox.HeaderHeight + 12;
             note.SetBounds(20, y, iw, nh); y += nh + 10;
@@ -253,8 +321,9 @@ namespace Kouki.Manager
             dsEmu.SetBounds(20, y, half, 62);
             startWith.Visible = Card.Full || !Card.Present;
             startWith.SetBounds(40 + half, y, half, 62); y += 76;
-            int dw = drastic.PreferredWidth;
-            drastic.SetBounds(20, y, dw, 42); y += 54;
+            int dw = drastic.PreferredWidth, cw = syncClock.PreferredWidth;
+            drastic.SetBounds(20, y, dw, 42);
+            syncClock.SetBounds(20 + dw + 12, y, cw, 42); y += 54;
             int kh = kNote.Measure(iw);
             kNote.SetBounds(20, y, iw, kh); y += kh + 18;
             f.Put(kBox, y, 32);

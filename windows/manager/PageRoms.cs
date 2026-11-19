@@ -36,6 +36,69 @@ namespace Kouki.Manager
             }
             return l.OrderBy(r => r.Console).ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase).ToList();
         }
+
+        static readonly HashSet<string> Images = new HashSet<string> { ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp" };
+
+        static string Key(string s) => new string((s ?? "").ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray());
+
+        static readonly Dictionary<string, string> Aliases = new Dictionary<string, string>
+        {
+            { "supernintendo", "snes" }, { "superfamicom", "snes" }, { "sfc", "snes" }, { "nintendo", "nes" }, { "famicom", "nes" },
+            { "genesis", "megadrive" }, { "sms", "mastersystem" }, { "gg", "gamegear" }, { "ps1", "psx" }, { "playstation", "psx" },
+            { "playstation1", "psx" }, { "gameboy", "gb" }, { "gameboycolor", "gbc" }, { "gameboyadvance", "gba" }, { "nintendods", "nds" },
+            { "ds", "nds" }, { "playstationportable", "psp" }, { "nintendo64", "n64" }, { "segacd", "segacd" }, { "megacd", "segacd" },
+        };
+
+        /// <summary>The console a folder is named after ("snes", "Super Nintendo", "gba"...), or null.</summary>
+        public static string FolderConsole(string folder)
+        {
+            string k = Key(Path.GetFileName(folder.TrimEnd('\\', '/')));
+            if (k.Length == 0) return null;
+            var cs = Roms.Consoles();
+            if (cs.ContainsKey(k)) return k;
+            if (Aliases.TryGetValue(k, out var a) && cs.ContainsKey(a)) return a;
+            return cs.Values.FirstOrDefault(c => Key(c.Nome) == k)?.Pasta;
+        }
+
+        /// <summary>
+        /// Dropped files and folders (folders read with all their subfolders) -> (file, console folder). The extension decides
+        /// when it is clear; a .zip/.iso/.bin takes the console its folder (or a parent up to the dropped one) is named
+        /// after, else ask(folder), once per folder. Not ROMs (images, texts, xml...) are counted in skipped.
+        /// </summary>
+        public static List<(string, string)> Plan(IEnumerable<string> dropped, Func<string, string> ask, out int skipped)
+        {
+            var r = new List<(string, string)>();
+            var asked = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            skipped = 0;
+            foreach (var d in dropped)
+            {
+                bool dir = Directory.Exists(d);
+                var files = dir ? Directory.EnumerateFiles(d, "*", SearchOption.AllDirectories) : File.Exists(d) ? new[] { d } : new string[0];
+                string top = dir ? d.TrimEnd('\\', '/') : System.IO.Path.GetDirectoryName(d);
+                foreach (var f in files)
+                {
+                    string dest = Roms.Destino(f, out string why);
+                    // covers and screenshots inside a dropped folder are not games (.png is also PICO-8's cart format:
+                    // kept only inside a folder named after that console)
+                    if (dir && dest != null && Images.Contains(System.IO.Path.GetExtension(f).ToLowerInvariant()) &&
+                        FolderConsole(System.IO.Path.GetDirectoryName(f)) != dest)
+                        dest = null;
+                    else if (dest == null && why != null && why.Contains("vários"))
+                    {
+                        string folder = System.IO.Path.GetDirectoryName(f);
+                        for (string p = folder; dest == null && p != null && p.Length >= top.Length; p = System.IO.Path.GetDirectoryName(p))
+                            dest = FolderConsole(p);
+                        if (dest == null)
+                        {
+                            if (!asked.TryGetValue(folder, out dest)) asked[folder] = dest = ask(folder);
+                        }
+                    }
+                    if (dest != null) r.Add((f, dest));
+                    else skipped++;
+                }
+            }
+            return r;
+        }
     }
 
     public class Drop : KControl
@@ -136,24 +199,22 @@ namespace Kouki.Manager
             m.Show(grid, p);
         }
 
-        async void AddFiles(string[] files)
+        async void AddFiles(string[] dropped)
         {
-            if (!Card.Present || Jobs.Busy || files == null) return;
-            var items = new List<(string, string)>();
+            if (!Card.Present || Jobs.Busy || dropped == null) return;
             var consoles = Roms.Consoles().Values.OrderBy(c => c.Nome).ToList();
-            foreach (var f in files.Where(File.Exists))
+            // a .zip/.iso/.bin whose folder does not say the console: asked once per folder, not per file
+            var items = RomScan.Plan(dropped, folder =>
             {
-                string dest = Roms.Destino(f, out string why);
-                if (dest == null && why != null && !why.Contains("não roda"))
-                {
-                    int k = Dlg.Pick(this, L.S("Which console?", "Qual console?", "¿Qué consola?"),
-                        L.S($"{Path.GetFileName(f)}: this extension is used by several consoles.", $"{Path.GetFileName(f)}: essa extensão é usada por vários consoles.",
-                            $"{Path.GetFileName(f)}: esa extensión la usan varias consolas."), consoles.Select(c => c.ToString()).ToList());
-                    if (k >= 0) dest = consoles[k].Pasta;
-                }
-                if (dest != null) items.Add((f, dest));
-                else Jobs.Log($"{Path.GetFileName(f)}: {why}");
-            }
+                int k = Dlg.Pick(this, L.S("Which console?", "Qual console?", "¿Qué consola?"),
+                    L.S($"Folder \"{Path.GetFileName(folder)}\": its files (.zip, .iso, .bin...) are used by several consoles. Which one are they?",
+                        $"Pasta \"{Path.GetFileName(folder)}\": os arquivos dela (.zip, .iso, .bin...) servem a vários consoles. De qual são?",
+                        $"Carpeta \"{Path.GetFileName(folder)}\": sus archivos (.zip, .iso, .bin...) sirven a varias consolas. ¿De cuál son?"),
+                    consoles.Select(c => c.ToString()).ToList());
+                return k >= 0 ? consoles[k].Pasta : null;
+            }, out int skipped);
+            if (skipped > 0) Jobs.Log(L.S($"{skipped} files that are not ROMs were left out (images, texts...).", $"{skipped} arquivos que não são ROMs ficaram de fora (imagens, textos...).",
+                                          $"{skipped} archivos que no son ROMs se dejaron fuera (imágenes, textos...)."));
             if (items.Count == 0) return;
             string u = Card.Root;
             await Jobs.Run(L.S($"Copying {items.Count} ROMs", $"Copiando {items.Count} ROMs", $"Copiando {items.Count} ROMs"), tk => Roms.Copiar(u, items, Jobs.Log, Jobs.SetProgress, tk));

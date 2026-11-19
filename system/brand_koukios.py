@@ -182,7 +182,7 @@ def logo(side_, wall_=False):
 
 def version():
     v = os.path.join(KOUKI, "installer", "card_goodluck", "koukios", "VERSAO.txt")
-    return open(v).read().strip() if os.path.exists(v) else "0.1.0"
+    return open(v).read().strip() if os.path.exists(v) else "0.2.0"
 
 
 def swaps(fs):

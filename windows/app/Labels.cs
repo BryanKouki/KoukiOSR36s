@@ -239,14 +239,20 @@ namespace Kouki
         static string AcharArt(IndiceArt idx, string rom)
         {
             string n = Apelido(Normalizar(rom)), chave = null;
-            if (idx.PorNome.ContainsKey(n)) chave = n;
+            // only names that have a scan compete: "Pokemon LeafGreen" tied with "Pokemon LeafGreen Regrown" (a hack with
+            // no scan) and lost its label to it
+            bool TemArte(string k) => idx.PorNome[k].Any(a => a.Regioes.Count > 0);
+            if (idx.PorNome.ContainsKey(n) && TemArte(n)) chave = n;
+            // the game itself is in the index with no scan: a title that only contains its name (a hack such as "A Link
+            // to the Past: Parallel Worlds", a sequel) must not stand in for it; its box is used instead
+            else if (idx.PorNome.ContainsKey(n)) return null;
             else
             {
                 var cand = new HashSet<string>();
                 foreach (var t in n.Split(' ').Where(t => t.Length > 2).Distinct())
                     if (idx.PorPalavra.TryGetValue(t, out var l) && l.Count <= 400) cand.UnionWith(l);
                 int melhor = 0;
-                foreach (var c in cand) { int p = Pontos(n, c); if (p > melhor) { melhor = p; chave = c; } }
+                foreach (var c in cand.Where(TemArte)) { int p = Pontos(n, c); if (p > melhor || p == melhor && chave != null && c.Length < chave.Length) { melhor = p; chave = c; } }
                 if (melhor < 72) return null;
             }
             string pref = Regex.IsMatch(rom, @"\((Europe|E)\)|\(Europe") ? "Europe"
@@ -405,7 +411,89 @@ namespace Kouki
             return m.Success ? WebUtility.HtmlDecode(m.Groups[1].Value) : null;
         }
 
-        /// <summary>Gera os .pack de todos os sistemas do cartão. baixar: busca capas na internet para quem não tem.</summary>
+        /// <summary>Covers "Fetch all" picked without a good match ("system/rom file" per line): the Covers tab lists them.</summary>
+        public static HashSet<string> Aproximadas(string raiz)
+        {
+            string f = Path.Combine(raiz, "koukios", "labels_manual", "approx.txt");
+            return new HashSet<string>(File.Exists(f) ? File.ReadAllLines(f).Where(l => l.Length > 0 && !l.StartsWith("#")) : new string[0], StringComparer.Ordinal);
+        }
+
+        public static void SalvarAproximadas(string raiz, HashSet<string> a)
+        {
+            string f = Path.Combine(raiz, "koukios", "labels_manual", "approx.txt");
+            if (a.Count == 0) { if (File.Exists(f)) File.Delete(f); return; }
+            Directory.CreateDirectory(Path.GetDirectoryName(f));
+            File.WriteAllText(f, "# KoukiOS Manager: covers chosen without a good match (check them in the Covers tab)\n" + string.Join("\n", a.OrderBy(x => x)) + "\n");
+        }
+
+        // ---------- label or box: the user's choice for the carousel, kept on the card ----------
+        static string ArqTipo(string raiz) => Path.Combine(raiz, "koukios", "labels_manual", "type.txt");
+        /// <summary>true: the carousel's covers are the box art; false (default): the cartridge label where there are scans.</summary>
+        public static bool TipoCaixa(string raiz) => File.Exists(ArqTipo(raiz)) && File.ReadAllText(ArqTipo(raiz)).Trim() == "box";
+        public static void SalvarTipo(string raiz, bool caixa)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(ArqTipo(raiz)));
+            File.WriteAllText(ArqTipo(raiz), caixa ? "box\n" : "label\n");
+        }
+
+        /// <summary>Covers picked by hand ("system/rom file" per line): kept whatever the label/box choice.</summary>
+        public static HashSet<string> Escolhidas(string raiz)
+        {
+            string f = Path.Combine(raiz, "koukios", "labels_manual", "chosen.txt");
+            return new HashSet<string>(File.Exists(f) ? File.ReadAllLines(f).Where(l => l.Length > 0 && !l.StartsWith("#")) : new string[0], StringComparer.Ordinal);
+        }
+
+        public static void SalvarEscolhidas(string raiz, HashSet<string> a)
+        {
+            string f = Path.Combine(raiz, "koukios", "labels_manual", "chosen.txt");
+            Directory.CreateDirectory(Path.GetDirectoryName(f));
+            File.WriteAllText(f, "# KoukiOS Manager: covers chosen by hand (never replaced by Fetch all)\n" + string.Join("\n", a.OrderBy(x => x)) + "\n");
+        }
+
+        static Bitmap Carregar(byte[] d) { using (var ms = new MemoryStream(d)) using (var b = new Bitmap(ms)) return new Bitmap(b); }
+
+        /// <summary>The picture "Fetch all" picks for one game, the carousel's way: the preferred kind (label or box) matched
+        /// strictly, then the other kind, then the first result of the Change cover search (como ends in "aproximada").
+        /// null when nothing at all. como: "label", "caixa", plus " aproximada".</summary>
+        public static Bitmap MelhorImagem(string es, string rom, bool caixa, Action<string> log, out string como)
+        {
+            Bitmap Label()
+            {
+                if (!Cortes.TryGetValue(es, out var c)) return null;
+                string tmp = Path.GetTempFileName();
+                try { return BaixarLabelLaunchBox(c, rom, tmp, log) ? Carregar(File.ReadAllBytes(tmp)) : null; }
+                finally { try { File.Delete(tmp); } catch { } }
+            }
+            Bitmap Caixa()
+            {
+                if (!Libretro.TryGetValue(es, out var lib)) return null;
+                var idx = ObterIndice(lib, log);
+                string n = idx == null ? null : Achar(idx, rom);
+                if (n == null) return null;
+                using (var w = new WebClient()) return Carregar(w.DownloadData(idx.Url + Uri.EscapeDataString(n)));
+            }
+            Bitmap LabelAprox()
+            {
+                var l = Cortes.ContainsKey(es) ? LabelsCartucho(es, Path.GetFileNameWithoutExtension(rom), 1) : new List<LabelCand>();
+                return l.Count > 0 ? BaixarLabelCartucho(es, l[0].Arquivo) : null;
+            }
+            Bitmap CaixaAprox()
+            {
+                var c = Candidatos(es, Path.GetFileNameWithoutExtension(rom), 1, log);
+                if (c.Count == 0) return null;
+                using (var w = new WebClient()) return Carregar(w.DownloadData(UrlCapa(es, c[0])));
+            }
+            var ordem = caixa ? new (Func<Bitmap>, string)[] { (Caixa, "caixa"), (Label, "label"), (CaixaAprox, "caixa aproximada"), (LabelAprox, "label aproximada") }
+                              : new (Func<Bitmap>, string)[] { (Label, "label"), (Caixa, "caixa"), (LabelAprox, "label aproximada"), (CaixaAprox, "caixa aproximada") };
+            foreach (var (f, nome) in ordem)
+                try { var b = f(); if (b != null) { como = nome; return b; } }
+                catch (Exception ex) { log($"  {Path.GetFileName(rom)}: {nome}: {ex.Message}"); }
+            como = null;
+            return null;
+        }
+
+        /// <summary>Gera os .pack de todos os sistemas do cartão. baixar: busca capas na internet para quem não tem.
+        /// Label or box: the card's choice (TipoCaixa); covers picked by hand are kept either way.</summary>
         public static void Gerar(string raiz, bool baixar, bool refazerCapas, Action<string> log, Action<double> progresso, CancellationToken cancelar,
                                  string soSistema = null)
         {
@@ -421,6 +509,9 @@ namespace Kouki
             string saida = Path.Combine(raiz, "koukios", "labels");
             Directory.CreateDirectory(saida);
             int totalLabels = 0, baixadas = 0;
+            var aprox = Aproximadas(raiz);
+            var mao = Escolhidas(raiz);
+            bool caixa = TipoCaixa(raiz);
             for (int si = 0; si < pastas.Count; si++)
             {
                 cancelar.ThrowIfCancellationRequested();
@@ -464,14 +555,17 @@ namespace Kouki
                     string semExt = Path.GetFileNameWithoutExtension(kv.Key);
                     // <rom>.png/.jpg: sua imagem ou a label do LaunchBox (já recortada); <rom>.box.png: capa da libretro
                     string manual = new[] { ".png", ".jpg", ".jpeg" }.Select(x => Path.Combine(manuais, semExt + x)).FirstOrDefault(File.Exists);
+                    // labels (the default): the label first; the box (<rom>.box.png) only for a game with no label scan.
+                    // Boxes: the box wins over a downloaded label, never over a hand-picked one
+                    bool doUsuario = mao.Contains(sis + "/" + kv.Key);
                     string capa = Path.Combine(manuais, semExt + ".box.png");
-                    if (!File.Exists(capa)) capa = null;
-                    if ((manual == null || refazerCapas) && baixar && Cortes.TryGetValue(es, out var corte))
+                    if (capa != null && !File.Exists(capa)) capa = null;
+                    if (!caixa && (manual == null || refazerCapas) && baixar && Cortes.TryGetValue(es, out var corte))
                     {
                         string alvo = Path.Combine(manuais, semExt + ".png");
                         if (BaixarLabelLaunchBox(corte, kv.Key, alvo, log)) { manual = alvo; baixadas++; }
                     }
-                    if (manual == null && (capa == null || refazerCapas) && baixar && Libretro.TryGetValue(es, out var lib))
+                    if ((caixa ? !doUsuario : manual == null) && (capa == null || refazerCapas) && baixar && Libretro.TryGetValue(es, out var lib))
                     {
                         idx = idx ?? ObterIndice(lib, log);
                         string nome = idx == null ? null : Achar(idx, kv.Key);
@@ -486,10 +580,32 @@ namespace Kouki
                             }
                             catch (Exception ex) { log($"  {sis}/{kv.Key}: falha ao baixar a capa ({ex.Message})"); }
                     }
+                    // boxes chosen but this game has none: its label, as the label mode would
+                    if (caixa && manual == null && capa == null && baixar && Cortes.TryGetValue(es, out var corte2))
+                    {
+                        string alvo = Path.Combine(manuais, semExt + ".png");
+                        if (BaixarLabelLaunchBox(corte2, kv.Key, alvo, log)) { manual = alvo; baixadas++; }
+                    }
+                    string chaveAprox = sis + "/" + kv.Key;
+                    if (baixar && (manual != null || capa != null) && aprox.Remove(chaveAprox)) { } // found for real now
+                    // nothing matched well: the first result of the same search the "Change cover" window shows (a label
+                    // first, else a box), marked as approximate so the Covers tab can list it for checking
+                    if (baixar && manual == null && capa == null && !kv.Value.Any(File.Exists))
+                        try
+                        {
+                            Directory.CreateDirectory(manuais);
+                            string alvo = Path.Combine(manuais, semExt + ".png");
+                            var lab = Cortes.ContainsKey(es) ? LabelsCartucho(es, semExt, 1) : new List<LabelCand>();
+                            var box = Candidatos(es, semExt, 1, log);
+                            if (lab.Count > 0 && (!caixa || box.Count == 0)) using (var b = BaixarLabelCartucho(es, lab[0].Arquivo)) b.Save(alvo, ImageFormat.Png);
+                            else if (box.Count > 0) using (var w = new WebClient()) w.DownloadFile(UrlCapa(es, box[0]), alvo);
+                            if (File.Exists(alvo)) { manual = alvo; baixadas++; aprox.Add(chaveAprox); log($"  {sis}/{kv.Key}: capa aproximada (confira na aba Capas)"); }
+                        }
+                        catch (Exception ex) { log($"  {sis}/{kv.Key}: sem capa ({ex.Message})"); }
                     // label (sua ou do LaunchBox): centro; capa da libretro: ancorada no alto, onde fica o logo
-                    string fonte = manual ?? capa ?? kv.Value.FirstOrDefault(File.Exists);
+                    string fonte = (caixa && !doUsuario ? capa ?? manual : manual ?? capa) ?? kv.Value.FirstOrDefault(File.Exists);
                     if (fonte == null) continue;
-                    try { entradas[Fnv1a(kv.Key)] = Para565(fonte, prop, manual == null && capa != null ? 0.3 : 0.5); }
+                    try { entradas[Fnv1a(kv.Key)] = Para565(fonte, prop, fonte == capa ? 0.3 : 0.5); }
                     catch (Exception ex) { log($"  {sis}/{kv.Key}: imagem ilegível ({ex.Message})"); }
                 }
                 string pack = Path.Combine(saida, sis + ".pack");
@@ -507,6 +623,7 @@ namespace Kouki
                 log($"{sis,-16} {entradas.Count,5} labels de {jogos.Count} jogos ({midia})");
                 progresso((si + 1.0) / pastas.Count);
             }
+            SalvarAproximadas(raiz, aprox);
             progresso(1);
             log($"Pronto: {totalLabels} labels" + (baixar ? $", {baixadas} capas baixadas para koukios\\labels_manual" : "") + ".");
         }

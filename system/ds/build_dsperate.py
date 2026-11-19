@@ -10,6 +10,8 @@ zig in parallel.
 Usage: python KoukiOS/system/ds/build_dsperate.py <DSperate clone folder> [out]
 Output: system/ds/build/dsperate (default)
 """
+import glob
+import hashlib
 import os
 import re
 import subprocess
@@ -60,6 +62,52 @@ PATCHES = {
     "gpu/render3d.cpp": [(r"reinterpret_cast<GatherNFn>\(sh\.gather4\)", "reinterpret_cast<GatherNFn>(const_cast<void*>(sh.gather4))")],
     # clang's arm_neon.h makes vst1_u32 & co. macros: a braced vector literal inside needs parentheses
     "gpu/kernels_neon.cpp": [(r"\b((?:u?int|float)\d+x\d+_t)\{([^{}()]*)\}", r"(\1{\2})")],
+}
+# KoukiOS's own change, every build (GPL-3.0, like DSperate): 13 more layouts, the screen positions of Advanced Drastic's
+# non-rotated views at 640x480 (github.com/trngaje/drastic_layout bg/640x480/layout.json, indices 0-12, the same table
+# as system/ds/kouki_drastic.c), scaled to the output keeping 4:3, no border. Slot 0 shows the primary screen, except
+# in the see-through (vh_t*) and single (s*) views, where the large slot does; the small see-through screen is an
+# inset, so video.pip_alpha sets its opacity. Applied to copies (obj/kouki_src, searched before src/).
+KOUKI_MODES = "vh_t0 vh_t1 s0 s1 v0 v1 h0 h1 vh_s0 vh_s1 vh_s2 vh_c0 vh_c1".split()
+KOUKI_VIEWS = [(1, (0, 0, 160, 120), (0, 0, 640, 480)), (1, (0, 0, 256, 192), (0, 0, 640, 480)),
+               (4, (0, 0, 0, 0), (64, 48, 512, 384)), (4, (0, 0, 0, 0), (0, 0, 640, 480)),
+               (0, (192, 48, 256, 192), (192, 240, 256, 192)), (0, (160, 0, 320, 240), (160, 240, 320, 240)),
+               (0, (64, 144, 256, 192), (320, 144, 256, 192)), (0, (0, 120, 320, 240), (320, 120, 320, 240)),
+               (0, (0, 0, 480, 360), (480, 360, 160, 120)), (0, (0, 0, 384, 288), (384, 288, 256, 192)),
+               (0, (80, 0, 480, 360), (240, 360, 160, 120)), (0, (128, 0, 384, 288), (192, 288, 256, 192)),
+               (0, (0, 96, 384, 288), (384, 144, 256, 192))]
+_KOUKI_ENUM = "".join(f"Kouki_{m}, " for m in KOUKI_MODES)
+_KOUKI_TABLE = ",\n".join(f"  {{{t}, {{Rect{{{a[0]}, {a[1]}, {a[2]}, {a[3]}}}, Rect{{{b[0]}, {b[1]}, {b[2]}, {b[3]}}}}}}}"
+                          for t, a, b in KOUKI_VIEWS)
+_KOUKI_PLACE = """// KoukiOS: Advanced Drastic's screen positions (see KoukiOS/system/ds/build_dsperate.py), 640x480 scaled to w x h.
+namespace {
+struct KoukiView { int type; Rect s[2]; };   // type 1: the small screen over the large one; 4: one screen
+const KoukiView kKoukiViews[] = {
+%s
+};
+}
+static void kouki_place(const Layout& l, int w, int h, View out[SCREENS]) {
+  const KoukiView& v = kKoukiViews[static_cast<int>(l.mode) - static_cast<int>(Mode::Kouki_vh_t0)];
+  const double k = std::min(w / 640.0, h / 480.0), ox = (w - 640 * k) / 2, oy = (h - 480 * k) / 2;
+  auto map = [&](const Rect& r) { return Rect{static_cast<int>(ox + r.x * k), static_cast<int>(oy + r.y * k), static_cast<int>(r.w * k), static_cast<int>(r.h * k)}; };
+  const int p = l.primary, q = 1 - p;
+  if (v.type == 4) { out[0] = View{p, map(v.s[1]), true, true}; out[1] = View{q, Rect{0, 0, static_cast<int>(SCREEN_W), static_cast<int>(SCREEN_H)}, false, false}; }
+  else if (v.type == 1) { out[0] = View{p, map(v.s[1]), true, true}; out[1] = View{q, map(v.s[0]), false, true}; }
+  else { out[0] = View{p, map(v.s[0]), true, true}; out[1] = View{q, map(v.s[1]), true, true}; }
+}
+
+void place(""" % _KOUKI_TABLE
+KOUKI_PATCHES = {
+    "frontend/video/layout.h": [(r"DominantV, DominantH, Count \}", "DominantV, DominantH, " + _KOUKI_ENUM + "Count }")],
+    "frontend/video/layout.cpp": [
+        (r'"dominant_v", "dominant_h"\}', '"dominant_v", "dominant_h", ' + ", ".join(f'"{m}"' for m in KOUKI_MODES) + "}"),
+        # natural size of a view: the 640x480 it was drawn for, at 2.5 output pixels per DS pixel times the scale
+        (r"(case Mode::DominantH:  fw = [^\n]*\n)    case Mode::Count: break;", r"\1    default: fw = sw * 2.5; fh = sh * 2.5; break;"),
+        (r"\nvoid place\(", "\n" + _KOUKI_PLACE.replace("\\", "\\\\")),
+        (r"(\n      break;\n    \}\n)    case Mode::Count: break;\n  \}\n\}", r"\1    default: kouki_place(l, w, h, out); break;\n  }\n}"),
+    ],
+    "frontend/sdl/settings.cpp": [(r'\{"dominant_h", N_\("DOMINANT H"\)\}\};',
+                                   '{"dominant_h", N_("DOMINANT H")}, ' + ", ".join(f'{{"{m}", "{m.upper()}"}}' for m in KOUKI_MODES) + "};")],
 }
 SDLFE = """main.cpp config.cpp display.cpp audio.cpp input.cpp pad_faces.cpp menu.cpp ui_font.cpp settings.cpp lid.cpp
 mic_alsa.cpp loader_cart.cpp dmaheap.cpp display_drm.cpp display_disp.cpp display_fbdev.cpp display_wl_stub.cpp
@@ -121,10 +169,30 @@ def main():
         "gpu/gl/gl_shaders.cpp": [f'-DDSPERATE_GL_SHADER_DIR="{p(core_dir, "gpu", "gl", "shaders")}"',
                                   f'-DDSPERATE_VK_DIR="{p(core_dir, "gpu", "vk")}"'],
     }
-    inc = ["-I" + p(src), "-I" + p(src, "core", "cart", "miniz"), "-I" + p(SDL, "include"), "-I" + p(SDL, "include", "SDL2")]
+    overlay = p(obj, "kouki_src")
+    for rel_, subs in KOUKI_PATCHES.items():
+        t = open(os.path.join(src, rel_), encoding="utf-8").read()
+        for a, b in subs:
+            t, n = re.subn(a, b, t)
+            assert n == 1, f"KoukiOS patch for {rel_} no longer applies: {a}"
+        dst = os.path.join(overlay, rel_)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        if not os.path.exists(dst) or open(dst, encoding="utf-8").read() != t:
+            open(dst, "w", encoding="utf-8", newline="\n").write(t)
+    # a changed patch (a header among them) rebuilds the whole frontend: the object cache only looks at each source
+    stamp, digest = os.path.join(obj, "kouki_patches.stamp"), hashlib.sha1(repr(KOUKI_PATCHES).encode()).hexdigest()
+    if not os.path.exists(stamp) or open(stamp).read() != digest:
+        for o in glob.glob(os.path.join(obj, "*frontend_*.o")):
+            os.remove(o)
+        open(stamp, "w").write(digest)
+    inc = ["-I" + overlay, "-I" + p(src), "-I" + p(src, "core", "cart", "miniz"), "-I" + p(SDL, "include"), "-I" + p(SDL, "include", "SDL2")]
 
     def compile_(job):
         f, extra = job
+        srel = os.path.relpath(f, src).replace("\\", "/") if f.startswith(p(src)) else ""
+        if srel in KOUKI_PATCHES:  # KoukiOS's copy; its own folder stays reachable for "..." includes
+            extra = extra + ["-iquote", os.path.dirname(f)]
+            f = p(overlay, srel)
         rel = os.path.relpath(f, core_dir).replace("\\", "/") if f.startswith(core_dir) else ""
         if rel in PATCHES and not GCC:  # patched copy (clang only); its own folder stays first for "..." includes
             t = open(f, encoding="utf-8").read()

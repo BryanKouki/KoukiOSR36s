@@ -132,6 +132,54 @@ namespace Kouki.Manager
         }
     }
 
+    /// <summary>Dropdown with check boxes ("Filtro capa ⌄"): several can be on; none on = no filter. The list stays open while
+    /// boxes are ticked.</summary>
+    public class KCheckDropdown : KDropdown
+    {
+        public bool[] Checked = new bool[0];
+        public Func<string> NoneText = () => "";
+        public KCheckDropdown()
+        {
+            Items = () => new string[0];
+        }
+        public string Summary()
+        {
+            var it = Items();
+            if (Checked.Length != it.Count) Array.Resize(ref Checked, it.Count);
+            var on = Enumerable.Range(0, it.Count).Where(i => Checked[i]).Select(i => it[i]).ToList();
+            return on.Count == 0 ? NoneText() : on.Count == 1 ? on[0] : string.Join(", ", on);
+        }
+        public new event Action Changed;
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics; Th.Smooth(g);
+            if (Caption != null) Th.Text(g, Caption().ToUpperInvariant(), Th.Upper, Th.G400, new Rectangle(0, 0, Width, 14), TextFormatFlags.Right);
+            var b = new Rectangle(0, Caption == null ? 0 : 18, Width, 42);
+            bool any = Checked.Any(x => x);
+            Th.Fill(g, b, 12, hover && Enabled ? Th.Hover : Th.Side);
+            Th.Stroke(g, b, 12, any ? Th.Ind500 : Th.Line);
+            Th.Text(g, Summary(), Th.Body, Enabled ? Th.White : Th.G500, new Rectangle(b.X + 16, b.Y, b.Width - 44, b.Height));
+            Th.Glyph(g, Th.IcoChevron, 11, Th.G400, new RectangleF(b.Right - 34, b.Y, 20, b.Height));
+        }
+        protected override void OnMouseClick(MouseEventArgs e)
+        {
+            var b = new Rectangle(0, Caption == null ? 0 : 18, Width, 42);
+            if (!b.Contains(e.Location)) return;
+            var items = Items();
+            if (Checked.Length != items.Count) Array.Resize(ref Checked, items.Count);
+            var m = new ContextMenuStrip { Renderer = new DarkMenu(), ShowImageMargin = false, Font = Th.Body, BackColor = Th.Side, ForeColor = Th.G300 };
+            for (int i = 0; i < items.Count; i++)
+            {
+                int k = i;
+                var it = new ToolStripMenuItem((Checked[k] ? "☑  " : "☐  ") + items[k]) { AutoSize = false, Width = Math.Max(Width, 240) - 2, Height = 36 };
+                it.Click += (s, a) => { Checked[k] = !Checked[k]; it.Text = (Checked[k] ? "☑  " : "☐  ") + items[k]; Invalidate(); Changed?.Invoke(); };
+                m.Items.Add(it);
+            }
+            m.Closing += (s, a) => { if (a.CloseReason == ToolStripDropDownCloseReason.ItemClicked) a.Cancel = true; }; // stays open while ticking
+            m.Show(this, new Point(b.Right - Math.Max(Width, 240), b.Bottom + 6));
+        }
+    }
+
     public class DarkMenu : ToolStripProfessionalRenderer
     {
         public DarkMenu() : base(new DarkColors()) { RoundedEdges = true; }

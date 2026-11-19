@@ -99,12 +99,13 @@ static class Testes
         Ok(Instalacao.ConfigLer(fakeCard, "ds_emu") == "2" && Instalacao.ConfigLer(fakeCard, "lang") == "en" &&
            File.ReadAllText(Path.Combine(fakeCard, "koukios", "config.txt")).Split('\n').Count(l => l.StartsWith("ds_emu")) == 1, "config.txt: chave trocada, resto mantido");
         // DraStic from the factory image (ext4 /storage, read-only) to the full-KoukiOS card
+        Instalacao.ConfigGravar(fakeCard, "ds_emu", "1");
         DraStic.Importar(img, fakeCard, log);
         string dr = Path.Combine(fakeCard, "koukios", "drastic");
         var dBin = File.ReadAllBytes(Path.Combine(dr, "drastic"));
         Ok(dBin.Length == 1385512 && dBin[0] == 0x7F && dBin[1] == (byte)'E' && File.Exists(Path.Combine(dr, "config", "drastic.cfg")) &&
-           File.Exists(Path.Combine(dr, "system", "drastic_bios_arm9.bin")) && Instalacao.ConfigLer(fakeCard, "ds_emu") == "2",
-           "DraStic copiado da imagem de fábrica (ELF de 1385512 B, config, system) e escolhido");
+           File.Exists(Path.Combine(dr, "system", "drastic_bios_arm9.bin")) && Instalacao.ConfigLer(fakeCard, "ds_emu") == "1",
+           "DraStic copiado da imagem de fábrica (ELF de 1385512 B, config, system); o emulador escolhido não muda");
         File.WriteAllText(Path.Combine(dr, "config", "drastic.cfg"), "minha config");
         DraStic.Importar(img, fakeCard, log);
         Ok(File.ReadAllText(Path.Combine(dr, "config", "drastic.cfg")) == "minha config", "DraStic: importar de novo mantém a config do usuário");
@@ -179,6 +180,24 @@ static class Testes
             Ok(m.Contains("screen_swap = +lefttrigger") && m.Contains("mac_suffix = 7654371") && m.Contains("(new header)") &&
                !m.Contains("old header") && m.Split(new[] { "[padhotkeys]" }, StringSplitOptions.None).Length == 2,
                "dsperate.ini: hotkeys updated, DSperate's [net] kept");
+            // [video]/[emu] of ours only where the card's file lacks the key: the user's own sink stays
+            string ours2 = ours + "\n[video]\nsink = renderer\n\n[emu]\nframeskip = 2\nframeskip_mode = adaptive\n";
+            string mine = m + "\n[video]\nsink = auto\n";
+            string ini2 = Instalacao.AddMissingKeys(mine, ours2), ini3 = Instalacao.AddMissingKeys(ini2, ours2);
+            Ok(ini2.Contains("sink = auto") && !ini2.Contains("sink = renderer") && ini2.Contains("[emu]\nframeskip = 2\nframeskip_mode = adaptive") &&
+               ini2.Contains("mac_suffix = 7654371") && ini3 == ini2,
+               "dsperate.ini: GPU zoom/frameskip added only where missing (user's sink kept, a 2nd install changes nothing)");
+            // the real shipped file (its header mentions "[padhotkeys]" in a comment), over the broken file that bug left on
+            // a card (header, [video], [emu], [net], no [padhotkeys]): the section must come back, the rest kept
+            string real = File.ReadAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "..", "..", "..", "..", "..", "installer", "goodluck", "dsperate.ini")).Replace("\r\n", "\n");
+            string broken = real.Substring(0, real.IndexOf("\n[padhotkeys]") + 1) + "[video]\nsink = renderer\n\n[emu]\nframeskip = 2\nframeskip_mode = adaptive\n\n[net]\nmac_suffix = 904561\n";
+            string healed = Instalacao.AddMissingKeys(Instalacao.MergePadHotkeys(broken, real), real);
+            Ok(healed.Contains("\n[padhotkeys]\nmodifier = guide\nquit = mod+start\npause = mod+north\nsave_state = mod+rightshoulder") && healed.Contains("layout_next = +righttrigger") &&
+               healed.Contains("screen_swap = +lefttrigger") && healed.Contains("mac_suffix = 904561") &&
+               healed.Split(new[] { "\n[video]" }, StringSplitOptions.None).Length == 2,
+               "dsperate.ini: a header comment mentioning [padhotkeys] no longer hides the real section; a card missing it is repaired");
+            string fresh = Instalacao.AddMissingKeys(m, ours2);
+            Ok(fresh.Contains("[video]\nsink = renderer"), "dsperate.ini: an older KoukiOS file gets sink = renderer");
         }
 
         // 5b) bootlogo da imagem de fábrica
@@ -192,7 +211,30 @@ static class Testes
             var gp = Cartao.Planejar(gimg, new Disco { Numero = 99, Tamanho = 15931539456 });
             Ok(gp.Goodluck && gp.Rotulo == "KOUKIOS" && gp.Roms.Inicio == 1048576, $"goodluck: plano HOME no setor {gp.Roms.Inicio}");
             Ok(Bootlogo(gimg, gp), "goodluck: bootlogo.bmp achado");
-            Ok(gp.Marca != null && gp.Marca.Count == 11, "goodluck: marca KoukiOS confere com a imagem: " + (gp.MarcaMotivo ?? gp.Marca.Count + " trechos"));
+            // the boot cat on a card already written (Update the card's system): the image's start in memory as the disk
+            {
+                System.Collections.Generic.List<(long ofs, int len)> tr;
+                using (var f = File.OpenRead(gimg)) tr = Cartao.AcharBootlogo(f);
+                long fim = (tr.Max(t => t.ofs + t.len) + 511) & ~511L;
+                var disco = new MemoryStream(new byte[fim]);
+                using (var f = File.OpenRead(gimg)) { var buf = new byte[fim]; int lidos = 0; while (lidos < fim) lidos += f.Read(buf, lidos, (int)fim - lidos); disco.Write(buf, 0, buf.Length); }
+                byte[] antes = disco.ToArray();
+                string copia = Path.Combine(tmp, "orig_boot", "bootlogo.bmp");
+                bool faltava = Cartao.GatoFalta(disco, out _, out var original);
+                Cartao.AplicarGato(disco, copia, log);
+                byte[] gato; using (var m = new MemoryStream()) { Instalacao.Recurso("bootlogo.bmp").CopyTo(m); gato = m.ToArray(); }
+                bool falta2 = Cartao.GatoFalta(disco, out _, out var agora);
+                byte[] depois = disco.ToArray();
+                int fora = 0;
+                for (long i = 0; i < fim; i++)
+                    if (antes[i] != depois[i] && !tr.Any(t => i >= t.ofs && i < t.ofs + t.len)) fora++;
+                Ok(faltava && !falta2 && agora.SequenceEqual(gato) && File.ReadAllBytes(copia).SequenceEqual(original) && fora == 0,
+                   "goodluck: Update the card's system puts the cat in bootlogo.bmp (original saved, no other byte changed)");
+                File.WriteAllText(copia, "older copy");
+                Cartao.AplicarGato(disco, copia, log);
+                Ok(File.ReadAllText(copia) == "older copy" && disco.ToArray().SequenceEqual(depois), "goodluck: cat already there: nothing written again");
+            }
+            Ok(gp.Marca != null && gp.Marca.Count == 13, "goodluck: marca KoukiOS confere com a imagem: " + (gp.MarcaMotivo ?? gp.Marca.Count + " trechos"));
             // sobreposição em blocos de 4 KB (cortando os trechos), como na gravação: só os trechos mudam
             if (gp.Marca != null)
             {
@@ -235,6 +277,78 @@ static class Testes
             Ok(File.ReadAllText(Path.Combine(home, ".local", "launcher.sh")).Contains("/home/player/koukios") && !File.ReadAllText(Path.Combine(home, ".local", "launcher.sh")).Contains("\r"),
                "goodluck: launcher do KoukiOS (LF)");
             Ok(Instalacao.Estado(home).Contains("Ativo"), "goodluck: " + Instalacao.Estado(home));
+            // FN as RetroArch's hotkey, on the image's own files, installed twice above: each key once, with our value
+            string raCfg = File.ReadAllText(Path.Combine(home, ".config", "retroarch", "retroarch.cfg"));
+            string auto = File.ReadAllText(Path.Combine(home, ".config", "retroarch", "autoconfig", "ga36-mb-gamepad.cfg"));
+            Func<string, string, int> count = (t, k) => t.Split('\n').Count(l => l.StartsWith(k + " "));
+            Ok(Instalacao.TeclasFn.All(kv => raCfg.Contains($"\n{kv.Item1} = \"{kv.Item2}\"") && count(raCfg, kv.Item1) == 1 &&
+                                             auto.Contains($"{kv.Item1} = \"{kv.Item2}\"") && count(auto, kv.Item1) == 1) &&
+               auto.Contains("input_device = \"GA36-MB Gamepad\"") && raCfg.Length > 20000,
+               "goodluck: FN (10) is RetroArch's hotkey in retroarch.cfg and the gamepad autoconfig, each key once, the rest kept");
+            string psx = Path.Combine(home, ".config", "retroarch", "config", "PCSX-ReARMed", "PCSX-ReARMed.cfg");
+            Ok(Instalacao.NucleosRewind.All(n => File.ReadAllText(Path.Combine(home, ".config", "retroarch", "config", n, n + ".cfg")) == "rewind_enable = \"true\"\n") &&
+               (!File.Exists(psx) || !File.ReadAllText(psx).Contains("rewind")),
+               "goodluck: rewind (FN+L2) on for NES, Game Boy, Mega Drive only");
+            // Puppy covers: roms\<system>\icons\<rom name>.png, 192x128, a tall box fitted whole on transparency
+            using (var box = new System.Drawing.Bitmap(300, 420))
+            {
+                using (var g = System.Drawing.Graphics.FromImage(box)) g.Clear(System.Drawing.Color.Red);
+                CapasPuppy.Salvar(home, "snes", "Super Mario World (USA).sfc", box);
+            }
+            string ic = Path.Combine(home, "roms", "snes", "icons", "Super Mario World (USA).png");
+            using (var b = new System.Drawing.Bitmap(ic))
+            {
+                var mid = b.GetPixel(96, 64); var side = b.GetPixel(2, 64);
+                int redW = Enumerable.Range(0, 192).Count(x => b.GetPixel(x, 64).A == 255);
+                Ok(CapasPuppy.Caminho(home, "snes", "Super Mario World (USA).sfc") == ic && b.Width == 192 && b.Height == 128 &&
+                   mid.R == 255 && mid.A == 255 && side.A == 0 && Math.Abs(redW - 91) <= 1,
+                   $"Puppy cover: roms\\snes\\icons\\<name>.png, 192x128, whole box ({redW} px wide) on transparency");
+            }
+            // label or box for the carousel, chosen on the card: the pack follows it; a cover picked by hand stays
+            {
+                string gba = Path.Combine(home, "roms", "gba"), man = Path.Combine(home, "koukios", "labels_manual", "gba");
+                Directory.CreateDirectory(gba); Directory.CreateDirectory(man);
+                File.WriteAllText(Path.Combine(gba, "Kind Test.gba"), "x");
+                foreach (var (f, c) in new[] { ("Kind Test.png", System.Drawing.Color.Red), ("Kind Test.box.png", System.Drawing.Color.Blue) })
+                    using (var b = new System.Drawing.Bitmap(240, 160)) { using (var g = System.Drawing.Graphics.FromImage(b)) g.Clear(c); b.Save(Path.Combine(man, f)); }
+                double prop = Labels.Proporcao("gba");
+                byte[] Entry()
+                {
+                    using (var br = new BinaryReader(File.OpenRead(Path.Combine(home, "koukios", "labels", "gba.pack"))))
+                    {
+                        br.ReadBytes(8); uint n = br.ReadUInt32(); uint h = Labels.Fnv1a("Kind Test.gba");
+                        for (uint i = 0; i < n; i++) { uint hh = br.ReadUInt32(), ofs = br.ReadUInt32(); if (hh == h) { br.BaseStream.Seek(ofs, SeekOrigin.Begin); return br.ReadBytes(128 * 128 * 2); } }
+                    }
+                    return null;
+                }
+                byte[] red = Labels.Para565(Path.Combine(man, "Kind Test.png"), prop, 0.5), blue = Labels.Para565(Path.Combine(man, "Kind Test.box.png"), prop, 0.3);
+                Labels.Gerar(home, false, false, log, f => { }, nada, "gba");
+                bool label = Entry()?.SequenceEqual(red) == true;
+                Labels.SalvarTipo(home, true);
+                Labels.Gerar(home, false, false, log, f => { }, nada, "gba");
+                bool box = Labels.TipoCaixa(home) && Entry()?.SequenceEqual(blue) == true;
+                Labels.SalvarEscolhidas(home, new System.Collections.Generic.HashSet<string> { "gba/Kind Test.gba" });
+                Labels.Gerar(home, false, false, log, f => { }, nada, "gba");
+                bool mao = Entry()?.SequenceEqual(red) == true;
+                Labels.SalvarTipo(home, false);
+                Ok(label && box && mao, $"covers: label mode uses the label, box mode the box, a hand-picked cover stays in box mode ({label}/{box}/{mao})");
+            }
+            // a wide label (5:3, 90% of it fits 3:2): cropped to fill, like the carousel; the anchor picks the part
+            using (var lab = new System.Drawing.Bitmap(400, 240))
+            {
+                using (var g = System.Drawing.Graphics.FromImage(lab)) g.Clear(System.Drawing.Color.Blue);
+                using (var b = CapasPuppy.Ajustar(lab))
+                    Ok(Enumerable.Range(0, 192).All(x => b.GetPixel(x, 0).A == 255 && b.GetPixel(x, 127).A == 255) && b.GetPixel(0, 64).B == 255,
+                       "Puppy cover: a label that keeps 70%+ fills 192x128 (cropped, never stretched)");
+            }
+            using (var tall = new System.Drawing.Bitmap(200, 150))
+            {
+                using (var g = System.Drawing.Graphics.FromImage(tall)) { g.Clear(System.Drawing.Color.Black); g.FillRectangle(System.Drawing.Brushes.White, 0, 0, 200, 10); }
+                using (System.Drawing.Bitmap top = CapasPuppy.Ajustar(tall, 0), bottom = CapasPuppy.Ajustar(tall, 1))
+                    Ok(top.GetPixel(96, 1).R == 255 && bottom.GetPixel(96, 1).R == 0, "Puppy cover: the crop anchor (top/bottom) picks the part kept");
+            }
+            Ok(Instalacao.DefinirChaves("a_btn_x = \"1\"\n# a_btn = \"7\"\na_btn = \"2\"\n", new[] { ("a_btn", "3") }) == "a_btn_x = \"1\"\n# a_btn = \"7\"\na_btn = \"3\"\n",
+               "DefinirChaves: a longer key with the same start and a comment are left alone");
             string md = Path.Combine(tmp, "Sonic (USA).md"), n64 = Path.Combine(tmp, "Mario (USA).z64");
             File.WriteAllText(md, "x");
             File.WriteAllText(n64, "x");

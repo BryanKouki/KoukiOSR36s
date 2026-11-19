@@ -81,7 +81,7 @@ namespace Kouki.Manager
             var plan = Cartao.Planejar(image, d);
             if ((mode == "full") != plan.Goodluck)
                 throw new Exception(mode == "full" ? "This is not the goodluckOS image." : "This is the goodluckOS image, not the factory one.");
-            if (cat && !plan.Goodluck && plan.Bootlogo != null)
+            if (cat && plan.Bootlogo != null)
                 using (var m = new MemoryStream())
                 {
                     Instalacao.Recurso("bootlogo.bmp").CopyTo(m);

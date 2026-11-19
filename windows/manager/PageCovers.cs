@@ -20,12 +20,17 @@ namespace Kouki.Manager
         static readonly LinkedList<string> order = new LinkedList<string>();
         static readonly Dictionary<string, Dictionary<uint, long>> packs = new Dictionary<string, Dictionary<uint, long>>();
         // null entries = games without a cover (cached too, so they are not looked up again)
+        public static bool Puppy; // the covers Puppy (goodluckOS's menu) shows: roms\<system>\icons, no pack
+        public static bool Caixa;  // the carousel's covers are boxes: a game's .box.png before a downloaded label
+        public static HashSet<string> Mao = new HashSet<string>(); // "system/rom" covers picked by hand (kept as they are)
         public static void Clear() { foreach (var b in cache.Values) b?.Dispose(); cache.Clear(); order.Clear(); packs.Clear(); }
 
         public static string Manual(string root, RomItem r)
         {
+            if (Puppy) { string ic = CapasPuppy.Caminho(root, r.Folder, r.Name); return File.Exists(ic) ? ic : null; }
             string dir = Path.Combine(root, "koukios", "labels_manual", r.Folder), stem = Path.GetFileNameWithoutExtension(r.Name);
-            return new[] { ".png", ".jpg", ".jpeg", ".box.png" }.Select(x => Path.Combine(dir, stem + x)).FirstOrDefault(File.Exists);
+            var order = Caixa && !Mao.Contains(r.Folder + "/" + r.Name) ? new[] { ".box.png", ".png", ".jpg", ".jpeg" } : new[] { ".png", ".jpg", ".jpeg", ".box.png" };
+            return order.Select(x => Path.Combine(dir, stem + x)).FirstOrDefault(File.Exists);
         }
 
         /// <summary>The cover for a game, or null (none yet). At most 300 kept in memory (each ~128 KB).</summary>
@@ -38,7 +43,7 @@ namespace Kouki.Manager
             {
                 string m = Manual(root, r);
                 if (m != null) using (var src = Image.FromStream(new MemoryStream(File.ReadAllBytes(m)))) b = new Bitmap(src, Fit(src.Size, 256));
-                else b = FromPack(root, r);
+                else if (!Puppy) b = FromPack(root, r);
             }
             catch { b = null; }
             cache[key] = b;
@@ -49,9 +54,12 @@ namespace Kouki.Manager
 
         static Size Fit(Size s, int max) { double k = Math.Min(1.0, (double)max / Math.Max(s.Width, s.Height)); return new Size(Math.Max(1, (int)(s.Width * k)), Math.Max(1, (int)(s.Height * k))); }
 
-        static Bitmap FromPack(string root, RomItem r)
+        /// <summary>Has a cover (its own image, or one in the console's pack)? Reads no image: fast for thousands of games.</summary>
+        public static bool Has(string root, RomItem r) => Manual(root, r) != null || !Puppy && PackIndex(root, r.Folder).ContainsKey(Labels.Fnv1a(r.Name));
+
+        static Dictionary<uint, long> PackIndex(string root, string folder)
         {
-            string pack = Path.Combine(root, "koukios", "labels", r.Folder + ".pack");
+            string pack = Path.Combine(root, "koukios", "labels", folder + ".pack");
             if (!packs.TryGetValue(pack, out var idx))
             {
                 idx = new Dictionary<uint, long>();
@@ -64,7 +72,13 @@ namespace Kouki.Manager
                         }
                 packs[pack] = idx;
             }
-            if (!idx.TryGetValue(Labels.Fnv1a(r.Name), out long ofs)) return null;
+            return idx;
+        }
+
+        static Bitmap FromPack(string root, RomItem r)
+        {
+            string pack = Path.Combine(root, "koukios", "labels", r.Folder + ".pack");
+            if (!PackIndex(root, r.Folder).TryGetValue(Labels.Fnv1a(r.Name), out long ofs)) return null;
             var px = new byte[128 * 128 * 2];
             using (var fs = File.OpenRead(pack)) { if (ofs + px.Length > fs.Length) return null; fs.Seek(ofs, SeekOrigin.Begin); fs.Read(px, 0, px.Length); }
             var bmp = new Bitmap(128, 128, PixelFormat.Format16bppRgb565);
@@ -84,6 +98,10 @@ namespace Kouki.Manager
     {
         readonly KLabel title, sub;
         readonly KDropdown filter = new KDropdown();
+        readonly KCheckDropdown coverFilter = new KCheckDropdown(); // separate from the console: Com capa / Sem capa / Aproximada
+        readonly KDropdown target = new KDropdown(); // KoukiOS complete only: the carousel's labels, or Puppy's covers
+        readonly KDropdown kind = new KDropdown();   // what Fetch all downloads, per target (kept on the card): label or box
+        bool Puppy => Thumbs.Puppy;
         readonly KButton fetchAll;
         readonly KGrid grid = new KGrid { ItemWidth = 190, ItemHeight = 253, Gap = 24 };
         List<RomItem> all = new List<RomItem>(), shown = new List<RomItem>();
@@ -94,20 +112,54 @@ namespace Kouki.Manager
         public PageCovers()
         {
             title = Title(() => L.S("Manage covers", "Gerenciar Capas", "Gestionar carátulas"));
-            sub = Sub(() => L.S("Update your games' art for the KoukiOS carousel.", "Atualize as artes dos seus jogos para a interface do KoukiOS.",
-                                "Actualiza el arte de tus juegos para el carrusel de KoukiOS."));
-            fetchAll = new KButton(() => L.S("Fetch all covers", "Buscar todas as capas", "Buscar todas las carátulas"), Th.IcoSearch);
+            sub = Sub(() => Puppy ? L.S("Labels for Puppy, goodluckOS's own menu: 192x128, in roms\\<system>\\icons.", "Labels para o Puppy, o menu do goodluckOS: 192x128, em roms\\<sistema>\\icons.",
+                                        "Etiquetas para Puppy, el menú de goodluckOS: 192x128, en roms\\<sistema>\\icons.")
+                                  : L.S("Update your games' art for the KoukiOS carousel.", "Atualize as artes dos seus jogos para a interface do KoukiOS.",
+                                        "Actualiza el arte de tus juegos para el carrusel de KoukiOS."));
+            target.Caption = () => L.S("Covers for:", "Capas para:", "Carátulas para:");
+            target.Items = () => new[] { L.S("KoukiOS (labels)", "KoukiOS (labels)", "KoukiOS (etiquetas)"), L.S("Puppy (192x128)", "Puppy (192x128)", "Puppy (192x128)") };
+            target.Changed += () => { Thumbs.Puppy = target.Index == 1; Thumbs.Clear(); Apply(); Relayout(); };
+            Add(target);
+            kind.Caption = () => L.S("Download:", "Baixar:", "Descargar:");
+            kind.Items = () => new[] { L.S("Label", "Label", "Etiqueta"), L.S("Box", "Caixa", "Caja") };
+            kind.Changed += async () =>
+            {
+                string u = Card.Root;
+                if (u == null || Jobs.Busy) return;
+                bool box = kind.Index == 1;
+                if (Puppy) CapasPuppy.SalvarTipo(u, box); else Labels.SalvarTipo(u, box);
+                Jobs.Log((Puppy ? "Puppy: " : "KoukiOS: ") + (box ? L.S("boxes", "caixas", "cajas") : L.S("labels", "labels", "etiquetas")) +
+                         L.S(". \"Fetch all covers\" brings the new kind; covers you picked by hand stay.", ". \"Buscar todas as capas\" traz o novo tipo; as capas que você escolheu à mão ficam.",
+                             ". \"Buscar todas\" trae el nuevo tipo; las carátulas elegidas a mano se quedan."));
+                // the carousel: what is already on the card shows the new kind at once (no download)
+                if (!Puppy) await Jobs.Run(L.S("Rebuilding covers", "Refazendo capas", "Rehaciendo carátulas"), tk => Labels.Gerar(u, false, false, Jobs.Log, Jobs.SetProgress, tk));
+                Thumbs.Clear(); Apply();
+            };
+            Add(kind);
+            fetchAll = new KButton(() => L.S("Fetch all covers", "Buscar todas as capas", "Buscar todas"), Th.IcoSearch);
             fetchAll.Click += async (s, e) =>
             {
                 string u = Card.Root;
-                await Jobs.Run(L.S("Fetching covers", "Buscando capas", "Buscando carátulas"), tk => Labels.Gerar(u, true, false, Jobs.Log, Jobs.SetProgress, tk));
-                Thumbs.Clear(); grid.Invalidate();
+                if (Puppy)
+                {
+                    var games = all.Select(r => (r.Folder, r.Es, r.Name)).ToList();
+                    await Jobs.Run(L.S("Fetching Puppy covers", "Buscando capas do Puppy", "Buscando carátulas de Puppy"), tk => CapasPuppy.BuscarTodas(u, games, Jobs.Log, Jobs.SetProgress, tk));
+                }
+                else await Jobs.Run(L.S("Fetching covers", "Buscando capas", "Buscando carátulas"), tk => Labels.Gerar(u, true, false, Jobs.Log, Jobs.SetProgress, tk));
+                Thumbs.Clear(); Apply();
             };
             Add(fetchAll);
             filter.Caption = () => L.S("Filter by:", "Filtrar por:", "Filtrar por:");
+            // All, No cover, Approximate (to check), then each console
             filter.Items = () => new[] { L.S("All", "Todos", "Todos") }.Concat(systems).ToList();
             filter.Changed += Apply;
             Add(filter);
+            coverFilter.Caption = () => L.S("Cover filter", "Filtro capa", "Filtro carátula");
+            coverFilter.NoneText = () => L.S("All", "Todas", "Todas");
+            coverFilter.Items = () => new[] { L.S("With cover", "Com capa", "Con carátula"), L.S("No cover", "Sem capa", "Sin carátula"),
+                                              L.S("Approximate (check)", "Capa aproximada (conferir)", "Aproximada (revisar)") };
+            coverFilter.Changed += Apply;
+            Add(coverFilter);
             grid.Count = () => shown.Count;
             grid.MultiSelect = false;
             grid.Empty = () => !Card.Present ? L.S("Plug in the card to see the covers.", "Conecte o cartão para ver as capas.", "Conecta la tarjeta para ver las carátulas.")
@@ -118,8 +170,11 @@ namespace Kouki.Manager
             Add(grid);
         }
 
-        static Rectangle BtnChange(Rectangle r) => new Rectangle(r.X + r.Width / 8, r.Y + r.Height / 2 - 46, r.Width * 3 / 4, 38);
-        static Rectangle BtnRemove(Rectangle r) => new Rectangle(r.X + r.Width / 8, r.Y + r.Height / 2 + 4, r.Width * 3 / 4, 38);
+        static Rectangle BtnChange(Rectangle r) => new Rectangle(r.X + r.Width / 8, r.Y + r.Height / 2 - 66, r.Width * 3 / 4, 38);
+        static Rectangle BtnRemove(Rectangle r) => new Rectangle(r.X + r.Width / 8, r.Y + r.Height / 2 - 21, r.Width * 3 / 4, 38);
+        static Rectangle BtnOk(Rectangle r) => new Rectangle(r.X + r.Width / 8, r.Y + r.Height / 2 + 24, r.Width * 3 / 4, 38);
+        HashSet<string> approx = new HashSet<string>(); // labels_manual/approx.txt: covers picked without a good match
+        bool Approx(RomItem it) => approx.Contains(it.Folder + "/" + it.Name);
         readonly Dictionary<int, Rectangle> rects = new Dictionary<int, Rectangle>();
 
         void DrawCover(Graphics g, int i, Rectangle r, bool h, bool sel)
@@ -151,6 +206,12 @@ namespace Kouki.Manager
                     bool canRemove = Thumbs.Manual(Card.Root, it) != null;
                     Th.Fill(g, c2, 8, !canRemove ? Th.G800 : c2.Contains(mp) ? Th.G600 : Th.G700);
                     Th.Text(g, L.S("Remove", "Remover", "Quitar"), Th.Bold, canRemove ? Th.White : Th.G500, c2, TextFormatFlags.HorizontalCenter);
+                    if (Approx(it)) // a guessed cover: confirm it as right, off the list
+                    {
+                        var c3 = BtnOk(r);
+                        Th.Fill(g, c3, 8, c3.Contains(mp) ? Th.Hex(0x16a34a) : Th.Hex(0x15803d));
+                        Th.Text(g, L.S("It's right", "Está certa", "Está bien"), Th.Bold, Th.White, c3, TextFormatFlags.HorizontalCenter);
+                    }
                 }
                 g.ResetClip();
             }
@@ -164,24 +225,42 @@ namespace Kouki.Manager
             string u = Card.Root;
             if (BtnChange(r).Contains(p))
             {
-                using (var d = new CoverDialog(u, it))
+                bool pup = Puppy;
+                using (var d = new CoverDialog(u, it, pup, kind.Index == 1))
                     if (d.ShowDialog(this) == DialogResult.OK)
                     {
                         var img = d.Chosen; double a = d.CropAnchor;
-                        await Jobs.Run(L.S("Changing cover", "Trocando capa", "Cambiando carátula"), tk => Labels.Escolher(u, it.Folder, it.Path, img, a, Jobs.Log));
-                        Thumbs.Clear(); grid.Invalidate();
+                        await Jobs.Run(L.S("Changing cover", "Trocando capa", "Cambiando carátula"), tk =>
+                        {
+                            if (pup) { CapasPuppy.Salvar(u, it.Folder, it.Name, img, a); CapasPuppy.Manual(u, it.Folder, it.Name); }
+                            else Labels.Escolher(u, it.Folder, it.Path, img, a, Jobs.Log);
+                        });
+                        Thumbs.Clear(); Apply();
                     }
+            }
+            else if (Approx(it) && BtnOk(r).Contains(p))
+            {
+                approx.Remove(it.Folder + "/" + it.Name);
+                Labels.SalvarAproximadas(u, approx);
+                Jobs.Log(L.S("Cover confirmed: ", "Capa confirmada: ", "Carátula confirmada: ") + it.Name);
+                Apply();
             }
             else if (BtnRemove(r).Contains(p))
             {
                 string m = Thumbs.Manual(u, it);
                 if (m == null) return;
+                bool pup = Puppy;
                 await Jobs.Run(L.S("Removing cover", "Removendo capa", "Quitando carátula"), tk =>
                 {
                     Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(m, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
+                    if (pup) { CapasPuppy.Manual(u, it.Folder, it.Name); return; } // Puppy reads the file itself: nothing to rebuild
+                    var mao = Labels.Escolhidas(u);
+                    if (mao.Remove(it.Folder + "/" + it.Name)) Labels.SalvarEscolhidas(u, mao);
+                    var ap = Labels.Aproximadas(u); // no guessed cover left to check: it shows under "No cover" now
+                    if (ap.Remove(it.Folder + "/" + it.Name)) Labels.SalvarAproximadas(u, ap);
                     Labels.Gerar(u, false, false, Jobs.Log, Jobs.SetProgress, tk, it.Folder);
                 });
-                Thumbs.Clear(); grid.Invalidate();
+                Thumbs.Clear(); Apply();
             }
         }
 
@@ -197,7 +276,26 @@ namespace Kouki.Manager
             Apply();
         }
 
-        void Apply() { string sys = filter.Index == 0 ? null : filter.Value; shown = sys == null ? all : all.Where(r => r.Console == sys).ToList(); rects.Clear(); grid.Reset(); }
+        void Apply()
+        {
+            string u = Card.Root;
+            if (!Card.Full && Puppy) { Thumbs.Puppy = false; target.Index = 0; Thumbs.Clear(); } // not a goodluckOS card: no Puppy
+            approx = u == null || Puppy ? new HashSet<string>() : Labels.Aproximadas(u);
+            Thumbs.Caixa = u != null && !Puppy && Labels.TipoCaixa(u);
+            Thumbs.Mao = u == null ? new HashSet<string>() : Labels.Escolhidas(u);
+            if (u != null) kind.Index = (Puppy ? CapasPuppy.TipoCaixa(u) : Thumbs.Caixa) ? 1 : 0;
+            var c = coverFilter.Checked;
+            bool any = c.Length == 3 && (c[0] || c[1] || c[2]);
+            bool Keep(RomItem r)
+            {
+                if (filter.Index > 0 && r.Console != filter.Value) return false;
+                if (!any) return true;
+                bool ap = Approx(r), has = ap || Thumbs.Has(u, r); // ticked boxes add up: with cover (checked or found), none, approximate
+                return c[0] && has && !ap || c[1] && !has || c[2] && ap;
+            }
+            shown = all.Where(Keep).ToList();
+            rects.Clear(); grid.Reset();
+        }
         public override void Shown() => Rescan();
         public override void CardChanged() { if (Visible) Rescan(); else scanned = null; }
 
@@ -205,13 +303,19 @@ namespace Kouki.Manager
         {
             if (grid == null || title == null) return;
             var f = Column();
-            int fw = 200, bw = fetchAll.PreferredWidth;
+            int fw = 170, cw = 190, kw = 130, bw = fetchAll.PreferredWidth, pw = Card.Full ? 170 : 0;
+            target.Visible = Card.Full;
             filter.SetBounds(f.X + f.W - fw, f.Y + 6, fw, 62);
-            fetchAll.SetBounds(filter.Left - 16 - bw, f.Y + 24, bw, 44);
+            coverFilter.SetBounds(filter.Left - 12 - cw, f.Y + 6, cw, 62);
+            if (pw > 0) target.SetBounds(coverFilter.Left - 12 - pw, f.Y + 6, pw, 62);
+            int left = pw > 0 ? target.Left : coverFilter.Left;
+            kind.SetBounds(left - 12 - kw, f.Y + 6, kw, 62);
+            fetchAll.SetBounds(kind.Left - 12 - bw, f.Y + 24, bw, 44);
             fetchAll.Enabled = Card.Present && !Jobs.Busy;
-            title.SetBounds(f.X, f.Y, f.W - fw - bw - 40, 40);
-            sub.SetBounds(f.X, f.Y + 44, f.W - fw - bw - 40, 22);
-            f.Y += 100;
+            int tw = fetchAll.Left - f.X - 24;
+            title.SetBounds(f.X, f.Y, tw, 40);
+            sub.SetBounds(f.X, f.Y + 44, tw, sub.Measure(tw));
+            f.Y += Math.Max(100, 50 + sub.Measure(tw));
             grid.SetBounds(f.X, f.Y, f.W + 10, Math.Max(150, Height - f.Y - 16));
         }
     }
@@ -219,7 +323,7 @@ namespace Kouki.Manager
     /// <summary>Change one game's cover: search libretro-thumbnails (fuzzy, PT/ES aliases), identify by the ROM itself, or an image from the PC.</summary>
     public class CoverDialog : Form
     {
-        readonly string root; readonly RomItem rom;
+        readonly string root; readonly RomItem rom; readonly bool puppy, caixa; // puppy: shown at Puppy's 192x128; caixa: boxes listed first
         readonly KInput search = new KInput();
         readonly KGrid results = new KGrid { ItemHeight = 34, Gap = 4, MultiSelect = false };
         readonly KControl preview = new KControl(), label = new KControl();
@@ -231,10 +335,10 @@ namespace Kouki.Manager
         public Image Chosen; public double CropAnchor => new[] { 0.5, 0.0, 1.0 }[crop.Index];
         Bitmap labelPreview;
 
-        public CoverDialog(string root, RomItem rom)
+        public CoverDialog(string root, RomItem rom, bool puppy = false, bool caixa = false)
         {
-            this.root = root; this.rom = rom;
-            Text = L.S("Change cover", "Trocar capa", "Cambiar carátula") + " — " + rom.Name;
+            this.root = root; this.rom = rom; this.puppy = puppy; this.caixa = caixa;
+            Text = L.S("Change cover", "Trocar capa", "Cambiar carátula") + (puppy ? " (Puppy)" : "") + " — " + rom.Name;
             ClientSize = new Size(900, 600); FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = MinimizeBox = false; ShowInTaskbar = false;
             StartPosition = FormStartPosition.CenterParent; BackColor = Th.Bg; Font = Th.Body;
             var cap = new KLabel(() => L.S("Name (Portuguese/Spanish works too: \"Esmeralda\" finds \"Emerald\")", "Nome (aceita português/espanhol: \"Esmeralda\" acha \"Emerald\")",
@@ -270,7 +374,8 @@ namespace Kouki.Manager
             preview.Paint += (s, e) => PaintImg(e.Graphics, preview.ClientRectangle, Chosen);
             label.SetBounds(718, 20, 160, 214);
             label.Paint += (s, e) => PaintImg(e.Graphics, label.ClientRectangle, labelPreview);
-            var capP = new KLabel(() => L.S("Picture / on the cartridge", "Imagem / no cartucho", "Imagen / en el cartucho"), Th.Small, Th.G400) { Bounds = new Rectangle(548, 240, 330, 18) };
+            var capP = new KLabel(() => puppy ? L.S("Picture / in Puppy (192x128)", "Imagem / no Puppy (192x128)", "Imagen / en Puppy (192x128)")
+                                              : L.S("Picture / on the cartridge", "Imagem / no cartucho", "Imagen / en el cartucho"), Th.Small, Th.G400) { Bounds = new Rectangle(548, 240, 330, 18) };
             crop.Caption = () => L.S("Crop", "Ajuste", "Recorte");
             crop.Items = () => new[] { L.S("Centre", "Centro", "Centro"), L.S("Top", "Topo", "Arriba"), L.S("Bottom", "Base", "Abajo") };
             crop.Changed += Preview;
@@ -300,12 +405,13 @@ namespace Kouki.Manager
             {
                 var l = new List<(bool, string, string)>();
                 try { l.AddRange(Labels.LabelsCartucho(rom.Es, q, 20).Select(c => (true, c.Texto, c.Arquivo))); } catch (Exception ex) { Jobs.Log(ex.Message); }
-                l.AddRange(Labels.Candidatos(rom.Es, q, 40, Jobs.Log).Select(n2 => (false, n2, n2)));
+                var boxes = Labels.Candidatos(rom.Es, q, 40, Jobs.Log).Select(n2 => (false, n2, n2));
+                if (caixa) l.InsertRange(0, boxes); else l.AddRange(boxes);
                 return l;
             });
             results.Reset();
             int n = found.Count;
-            if (n > 0 && Chosen == null && found[0].label) { results.Selected.Add(0); await Download(found[0]); } // the best label, shown at once
+            if (n > 0 && Chosen == null && (found[0].label || puppy || caixa)) { results.Selected.Add(0); await Download(found[0]); } // the best one, shown at once
             info.Value = () => n > 0 ? L.S($"{n} covers. Click one to preview.", $"{n} capas. Clique para ver.", $"{n} carátulas. Haz clic para ver.")
                                      : L.S("Nothing found (no internet, or no covers for this console). Use \"Image from the PC\".",
                                            "Nada encontrado (sem internet, ou console sem capas). Use \"Imagem do PC\".",
@@ -348,6 +454,6 @@ namespace Kouki.Manager
         }
 
         void SetImage(Image img, string what) { Chosen = img; use.Enabled = true; info.Value = () => what; info.Invalidate(); Preview(); }
-        void Preview() { if (Chosen == null) return; labelPreview?.Dispose(); labelPreview = Labels.Previa(Chosen, rom.Es, CropAnchor); preview.Invalidate(); label.Invalidate(); }
+        void Preview() { if (Chosen == null) return; labelPreview?.Dispose(); labelPreview = puppy ? CapasPuppy.Ajustar(Chosen, CropAnchor) : Labels.Previa(Chosen, rom.Es, CropAnchor); preview.Invalidate(); label.Invalidate(); }
     }
 }

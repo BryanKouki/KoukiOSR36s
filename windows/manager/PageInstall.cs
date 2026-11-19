@@ -100,9 +100,9 @@ namespace Kouki.Manager
             {
                 string letter = Card.Root.Substring(0, 2);
                 if (!Dlg.Confirm(this, L.S("Update the card's system", "Atualizar o sistema do cartão", "Actualizar el sistema"),
-                        L.S("Changes only the system files KoukiOS needs (volume keys, clock), checking each one first. Nothing is erased. Windows will ask for administrator.",
-                            "Troca só os arquivos do sistema que o KoukiOS precisa (teclas de volume, relógio), conferindo cada um antes. Nada é apagado. O Windows vai pedir administrador.",
-                            "Cambia solo los archivos del sistema que KoukiOS necesita (teclas de volumen, reloj), comprobando cada uno. No se borra nada. Windows pedirá administrador."),
+                        L.S("Changes only the system files KoukiOS needs (volume keys, clock) and puts the KoukiOS cat on the boot screen, checking each one first. Nothing is erased (the original boot picture is kept in koukios\\original). Windows will ask for administrator.",
+                            "Troca só os arquivos do sistema que o KoukiOS precisa (teclas de volume, relógio) e coloca o gato do KoukiOS na tela de abertura, conferindo cada um antes. Nada é apagado (a imagem de abertura original fica em koukios\\original). O Windows vai pedir administrador.",
+                            "Cambia solo los archivos del sistema que KoukiOS necesita (teclas de volumen, reloj) y pone el gato de KoukiOS en la pantalla de inicio, comprobando cada uno. No se borra nada (la imagen de inicio original queda en koukios\\original). Windows pedirá administrador."),
                         L.S("Update", "Atualizar", "Actualizar"))) return;
                 await Jobs.Run(L.S("Update the card's system", "Atualizar o sistema do cartão", "Actualizar el sistema"), tk => Helper.RunElevated("--system " + letter, tk));
             };
@@ -211,7 +211,7 @@ namespace Kouki.Manager
                              "TUDO neste cartão será apagado. O Windows vai pedir administrador só para gravar.",
                              "TODO en esta tarjeta se borrará. Windows pedirá administrador solo para grabar.");
             if (!Dlg.TypeToConfirm(this, L.S("Confirm writing", "Confirmar gravação", "Confirmar grabación"), msg, d.Nome)) { Jobs.Log(L.S("Cancelled. Nothing was changed.", "Cancelado. Nada foi alterado.", "Cancelado. No se cambió nada.")); return; }
-            string args = $"--write \"{image}\" {d.Numero} {modes[mode]} {(cat.Checked && mode == 1 ? 1 : 0)} {(factoryRoms.Checked && mode < 2 ? 1 : 0)}";
+            string args = $"--write \"{image}\" {d.Numero} {modes[mode]} {(cat.Checked && mode >= 1 ? 1 : 0)} {(factoryRoms.Checked && mode < 2 ? 1 : 0)}";
             string letter = null;
             if (await Jobs.Run(L.S("Writing the card", "Gravando o cartão", "Grabando la tarjeta"), tk => letter = Helper.RunElevated(args, tk)))
                 Dlg.Info(this, L.S("Card ready", "Cartão pronto", "Tarjeta lista"),
@@ -241,7 +241,7 @@ namespace Kouki.Manager
             diskCap.SetBounds(x, y, iw, 20); y += 26;
             refresh.SetBounds(x + iw - 130, y, 130, 40);
             disks.Caption = null; disks.SetBounds(x, y, iw - 142, 42); y += 52;
-            cat.Visible = mode == 1; factoryRoms.Visible = mode >= 0 && mode < 2;
+            cat.Visible = mode >= 1; factoryRoms.Visible = mode >= 0 && mode < 2;
             if (cat.Visible) { cat.SetBounds(x, y, iw, 28); y += 32; }
             if (factoryRoms.Visible) { factoryRoms.SetBounds(x, y, iw, 28); y += 32; }
             y += 8;

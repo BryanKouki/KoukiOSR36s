@@ -24,6 +24,20 @@ static class Tests
 
     static int Main(string[] a)
     {
+        if (a[0] == "--fetch") // online check of "Fetch all covers" on a card folder: Tests --fetch <card>
+        {
+            Labels.Gerar(a[1], true, false, s => Console.WriteLine("     " + s), p => { }, CancellationToken.None);
+            return 0;
+        }
+        if (a[0] == "--puppy") // online check of Puppy's "Fetch all covers" on a goodluckOS card folder: Tests --puppy <card>
+        {
+            // Tests --puppy <card> [box]: box = switch to boxes first (icons made as labels are redone, hand-picked ones kept)
+            if (a.Length > 2) CapasPuppy.SalvarTipo(a[1], a[2] == "box");
+            var games = RomScan.Scan(a[1]).Select(r => (r.Folder, r.Es, r.Name)).ToList();
+            int got = CapasPuppy.BuscarTodas(a[1], games, s => Console.WriteLine("     " + s), p => { }, CancellationToken.None);
+            Console.WriteLine($"     got {got} of {games.Count}");
+            return 0;
+        }
         string testcard = Path.GetFullPath(a[0]), rootfs = a[1], exe = Path.GetFullPath(a[2]);
         string tmp = Path.Combine(Path.GetTempPath(), "kouki_manager_test");
         if (Directory.Exists(tmp)) Directory.Delete(tmp, true);
@@ -93,6 +107,53 @@ static class Tests
         var esm = Labels.LabelsCartucho("gba", "Pokemon Esmeralda", 20);
         Ok(esm.Count > 0 && esm[0].Texto.Contains("Emerald"), "covers: \"Pokemon Esmeralda\" finds the Emerald cartridge label");
         Ok(Labels.LabelsCartucho("gamegear", "Sonic", 5).Count == 0, "covers: consoles without scans give no label (box covers only)");
+
+        // ROMs: dropping folders (with subfolders); console by extension, else by folder name, else asked once per folder
+        string drop = Path.Combine(tmp, "drop");
+        foreach (var rf in new[] { "Meus jogos/snes/Super Mario World.sfc", "Meus jogos/snes/Chrono Trigger.zip", "Meus jogos/Super Nintendo/sub/Zelda.zip",
+                                    "Meus jogos/gba/Emerald.gba", "Meus jogos/gba/capa.png", "Meus jogos/misc/A.zip", "Meus jogos/misc/B.zip", "Meus jogos/misc/leia.txt" })
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(drop, rf)));
+            File.WriteAllText(Path.Combine(drop, rf), "x");
+        }
+        int asks = 0;
+        var plan = RomScan.Plan(new[] { Path.Combine(drop, "Meus jogos") }, folder => { asks++; return "nes"; }, out int skipped);
+        Console.WriteLine("     plan: " + string.Join(", ", plan.Select(x => Path.GetFileName(x.Item1) + "->" + x.Item2)) + " skipped " + skipped);
+        string To(string name) => plan.Where(x => Path.GetFileName(x.Item1) == name).Select(x => x.Item2).FirstOrDefault();
+        Ok(plan.Count == 6 && skipped == 2 && To("Super Mario World.sfc") == "snes" && To("Chrono Trigger.zip") == "snes" && To("Zelda.zip") == "snes" &&
+           To("Emerald.gba") == "gba" && To("A.zip") == "nes" && To("B.zip") == "nes" && asks == 1,
+           $"ROMs: a dropped folder with subfolders: 6 ROMs placed (zip by its folder name, \"Super Nintendo\" too), 2 non-ROMs left out, asked once ({asks})");
+
+        // Covers filters: "No cover" needs no image read; "Approximate" comes from labels_manual/approx.txt
+        var nc = new RomItem { Folder = "gba", Es = "gba", Name = "Sem Capa Nenhuma.gba", Path = Path.Combine(card, "roms", "gba", "Sem Capa Nenhuma.gba") };
+        Thumbs.Clear();
+        bool hadCover = Thumbs.Has(card, nc);
+        Directory.CreateDirectory(Path.Combine(card, "koukios", "labels_manual", "gba"));
+        File.WriteAllBytes(Path.Combine(card, "koukios", "labels_manual", "gba", "Sem Capa Nenhuma.png"), new byte[] { 1 });
+        Labels.SalvarAproximadas(card, new HashSet<string> { "gba/Sem Capa Nenhuma.gba" });
+        Ok(!hadCover && Thumbs.Has(card, nc) && Labels.Aproximadas(card).Contains("gba/Sem Capa Nenhuma.gba"), "covers: \"No cover\" and \"Approximate\" filters see the right games");
+        using (var bmp = new Bitmap(60, 40)) Labels.Escolher(card, "gba", nc.Path, bmp, 0.5, log);
+        Ok(!Labels.Aproximadas(card).Contains("gba/Sem Capa Nenhuma.gba"), "covers: choosing a cover by hand takes the game off the approximate list");
+
+        // play status from koukios/games.txt: matched to the ROMs by name hash, most played first, dates before 2020 unknown
+        File.WriteAllText(Path.Combine(card, "koukios", "games.txt"),
+            "# test\norder gba nds favorites\n" +
+            $"g nds {Labels.Fnv1a("Mario Kart DS.nds"):x8} 0 0 11100 373097\n" +
+            $"g gba {Labels.Fnv1a("Pokemon Emerald PT BR.gba"):x8} 0 0 30500 1795000000\n" +
+            $"g gba {Labels.Fnv1a("Removed Game.gba"):x8} 0 0 600 1795090000\n" +
+            $"g nds {Labels.Fnv1a("New Super Mario Bros.nds"):x8} 1 0 0 0\n");
+        var st = Stats.Read(card);
+        Ok(st.Count == 3 && st[0].Name == "Pokemon Emerald PT BR" && st[0].KnownDate && st[1].Name == "Mario Kart DS" && !st[1].KnownDate &&
+           st[1].Console.Contains("DS") && st[2].Name.Contains("("), $"play status: 3 played games, most played first, 1970 dates unknown, a removed ROM named as such ({string.Join(" | ", st.Select(x => x.Name))})");
+        Ok(Stats.Time(30500) == "8 h 28 min" && Stats.Time(780) == "13 min", "play status: time format");
+
+        // "Sync the time with this PC": koukios/clock (UTC seconds, what launcher.sh restores) and the zone in config.txt
+        var when = new DateTimeOffset(2026, 11, 19, 10, 30, 0, TimeSpan.FromHours(-3));
+        string tzw = Instalacao.SincronizarRelogio(card, when, TimeZoneInfo.FindSystemTimeZoneById("E. South America Standard Time"));
+        Ok(tzw == "America/Sao_Paulo" && File.ReadAllText(Path.Combine(card, "koukios", "clock")).Trim() == "1795095000" &&
+           Instalacao.ConfigLer(card, "tz") == "America/Sao_Paulo", "clock sync: PC time as UTC seconds in koukios/clock, Brasília zone in config.txt");
+        Ok(Instalacao.SincronizarRelogio(card, when, TimeZoneInfo.FindSystemTimeZoneById("Tokyo Standard Time")) == null &&
+           Instalacao.ConfigLer(card, "tz") == "America/Sao_Paulo", "clock sync: a zone the handheld does not list keeps the current one (clock still written)");
 
         // 4) device and emulator classes
         var dev = Device.Read(card);

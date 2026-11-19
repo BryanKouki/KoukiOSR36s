@@ -245,12 +245,76 @@ namespace Kouki
             if (!EhAdmin()) throw new UnauthorizedAccessException("Precisa de administrador.");
             string num = PowerShell($"(Get-Partition -DriveLetter {letra[0]}).DiskNumber").Trim();
             if (!int.TryParse(num, out int n)) throw new IOException("Não achei o disco do cartão " + letra);
+            bool marca, gato;
             using (var leitura = AbrirDisco(n, false))
             {
-                var aplicar = ConferirMarca(leitura, out int ja0);
-                if (aplicar.Count == 0) { log($"Sistema do cartão já atualizado ({ja0} trechos)."); return; }
+                marca = ConferirMarca(leitura, out int ja0).Count > 0;
+                if (!marca) log($"Sistema do cartão já atualizado ({ja0} trechos).");
+                gato = GatoFalta(leitura, out _, out _);
+                if (!gato) log("O gato do KoukiOS já está na tela de abertura.");
             }
-            using (var d = AbrirDisco(n, true)) AplicarMarca(d, log);
+            if (!marca && !gato) return;
+            using (var d = AbrirDisco(n, true))
+            {
+                if (marca) AplicarMarca(d, log);
+                if (gato) AplicarGato(d, Path.Combine(letra.Substring(0, 2) + "\\", "koukios", "original", "bootlogo.bmp"), log);
+            }
+        }
+
+        /// <summary>Is the boot picture (bootlogo.bmp in the FAT16 "Volumn") there and not the KoukiOS cat yet?</summary>
+        public static bool GatoFalta(Stream d, out List<(long ofs, int len)> trechos, out byte[] atual)
+        {
+            trechos = AcharBootlogo(new LeituraAlinhada(d));
+            atual = null;
+            if (trechos == null) return false; // no bootlogo.bmp of the expected size: nothing to do
+            atual = new byte[TAM_BOOTLOGO];
+            int i = 0;
+            foreach (var (ofs, len) in trechos) { Array.Copy(LerAlinhado(d, ofs, len), 0, atual, i, len); i += len; }
+            return !atual.SequenceEqual(Gato());
+        }
+
+        static byte[] Gato() { using (var m = new MemoryStream()) { Instalacao.Recurso("bootlogo.bmp").CopyTo(m); return m.ToArray(); } }
+
+        /// <summary>Puts the KoukiOS cat in the card's boot picture, in place; the picture it replaces is saved to `copia`
+        /// first (once: an older copy is the original and stays). Sector-aligned writes.</summary>
+        public static void AplicarGato(Stream d, string copia, Action<string> log)
+        {
+            if (!GatoFalta(d, out var trechos, out var atual)) { log("O gato do KoukiOS já está na tela de abertura."); return; }
+            byte[] gato = Gato();
+            if (gato.Length != TAM_BOOTLOGO) throw new InvalidDataException("bootlogo.bmp do KoukiOS com tamanho errado");
+            if (copia != null && !File.Exists(copia)) { Directory.CreateDirectory(Path.GetDirectoryName(copia)); File.WriteAllBytes(copia, atual); }
+            int i = 0;
+            foreach (var (ofs, len) in trechos) { GravarAlinhado(d, ofs, gato, i, len); i += len; }
+            log("Gato do KoukiOS na tela de abertura" + (copia != null ? " (a imagem anterior ficou em " + copia + ")." : "."));
+        }
+
+        static void GravarAlinhado(Stream d, long ofs, byte[] novo, int de, int tam)
+        {
+            long a = ofs & ~511L;
+            int len = (int)(((ofs + tam - a) + 511) & ~511L);
+            var bloco = new byte[len];
+            d.Seek(a, SeekOrigin.Begin);
+            LerTudo(d, bloco, len);
+            Array.Copy(novo, de, bloco, ofs - a, tam);
+            d.Seek(a, SeekOrigin.Begin);
+            d.Write(bloco, 0, len);
+            d.Flush();
+        }
+
+        /// <summary>Reads any offset/length of a raw disk (which only takes whole sectors), for code written for files.</summary>
+        sealed class LeituraAlinhada : Stream
+        {
+            readonly Stream d;
+            public LeituraAlinhada(Stream d) { this.d = d; }
+            public override bool CanRead => true; public override bool CanSeek => true; public override bool CanWrite => false;
+            // shortcut: a raw disk handle has no reliable Length; reads past the end fail on their own
+            public override long Length => long.MaxValue;
+            public override long Position { get; set; }
+            public override int Read(byte[] b, int o, int n) { Array.Copy(LerAlinhado(d, Position, n), 0, b, o, n); Position += n; return n; }
+            public override long Seek(long o, SeekOrigin s) => Position = s == SeekOrigin.Begin ? o : s == SeekOrigin.Current ? Position + o : throw new NotSupportedException();
+            public override void Flush() { }
+            public override void SetLength(long v) => throw new NotSupportedException();
+            public override void Write(byte[] b, int o, int n) => throw new NotSupportedException();
         }
 
         /// <summary>Chunks of brand.bin still to write (original bytes on the disk); throws if any chunk is neither ours nor the original.</summary>
@@ -282,18 +346,7 @@ namespace Kouki
         {
             var aplicar = ConferirMarca(d, out int ja);
             if (aplicar.Count == 0) { log($"Sistema do cartão já atualizado ({ja} trechos)."); return; }
-                foreach (var (ofs, novo) in aplicar)
-                {
-                    long a = ofs & ~511L;
-                    int len = (int)(((ofs + novo.Length - a) + 511) & ~511L);
-                    var bloco = new byte[len];
-                    d.Seek(a, SeekOrigin.Begin);
-                    LerTudo(d, bloco, len);
-                    Array.Copy(novo, 0, bloco, ofs - a, novo.Length);
-                    d.Seek(a, SeekOrigin.Begin);
-                    d.Write(bloco, 0, len);
-                    d.Flush();
-                }
+            foreach (var (ofs, novo) in aplicar) GravarAlinhado(d, ofs, novo, 0, novo.Length);
             log($"Sistema do cartão atualizado: {aplicar.Count} trechos novos, {ja} já estavam (teclas de volume e relógio).");
         }
 

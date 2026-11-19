@@ -10,7 +10,7 @@
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <Product>KoukiOS Studio</Product>
     <!-- no PDB and no build path inside the exe: it would carry the builder's user name and folders -->
     <DebugType>none</DebugType>

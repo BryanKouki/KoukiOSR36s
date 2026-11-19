@@ -197,8 +197,7 @@ namespace Kouki
                 File.Copy(f, alvo, true);
             }
             Directory.Delete(tmp, true);
-            Instalacao.ConfigGravar(raiz, "ds_emu", "2");
-            log("DraStic copiado para koukios\\drastic e escolhido como emulador de DS (Ajustes > Sistema muda isso).");
+            log("DraStic copiado para koukios\\drastic (escolha em Ajustes > Sistema > Emulador de DS).");
         }
     }
 }

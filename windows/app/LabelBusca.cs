@@ -40,7 +40,7 @@ namespace Kouki
             if (!Cortes.TryGetValue(sisEs, out var corte)) return r;
             var idx = ObterArt(corte.Tsv);
             string n = Apelido(Normalizar(consulta + ".x"));
-            var chaves = idx.PorNome.Keys.Select(k => new { k, p = Pontos(n, k) }).Where(x => x.p >= 40).OrderByDescending(x => x.p).Take(max).Select(x => x.k);
+            var chaves = idx.PorNome.Keys.Select(k => new { k, p = Pontos(n, k) }).Where(x => x.p >= 40 && idx.PorNome[x.k].Any(art => art.Regioes.Count > 0)).OrderByDescending(x => x.p).Take(max).Select(x => x.k);
             // the ROM's own region first, then the same order as "Fetch all covers" (AcharArt)
             string pref = Regex.IsMatch(consulta, @"\((Europe|E)\)|\(Europe") ? "Europe" : Regex.IsMatch(consulta, @"\((Japan|J)\)|\(Japan") ? "Japan"
                         : Regex.IsMatch(consulta, @"\(Brazil|PT.?BR", RegexOptions.IgnoreCase) ? "Brazil" : "North America";
@@ -146,6 +146,10 @@ namespace Kouki
         {
             string dir = Path.Combine(raiz, "koukios", "labels_manual", sis), sem = Path.GetFileNameWithoutExtension(rom);
             Directory.CreateDirectory(dir);
+            var ap = Aproximadas(raiz); // chosen by hand: no longer approximate, and kept whatever the label/box choice
+            if (ap.Remove(sis + "/" + Path.GetFileName(rom))) SalvarAproximadas(raiz, ap);
+            var mao = Escolhidas(raiz);
+            if (mao.Add(sis + "/" + Path.GetFileName(rom))) SalvarEscolhidas(raiz, mao);
             foreach (var x in new[] { ".png", ".jpg", ".jpeg", ".box.png" })
                 if (File.Exists(Path.Combine(dir, sem + x))) File.Delete(Path.Combine(dir, sem + x));
             // the user's crop (top/centre/bottom) is kept by saving the image already cut to the label's proportion

@@ -16,7 +16,7 @@
     <Reference Include="System.Management" />
     <Reference Include="System.IO.Compression" />
     <Reference Include="System.Net" />
-    <Compile Include="..\Cartao.cs;..\Instalacao.cs;..\Labels.cs;..\Roms.cs;..\Saves.cs;..\DraStic.cs;..\LabelBusca.cs;Testes.cs" />
+    <Compile Include="..\Cartao.cs;..\Instalacao.cs;..\Labels.cs;..\Roms.cs;..\Saves.cs;..\DraStic.cs;..\LabelBusca.cs;..\CapasPuppy.cs;Testes.cs" />
     <EmbeddedResource Include="..\resources\card.zip" LogicalName="card.zip" />
     <EmbeddedResource Include="..\resources\consoles.txt" LogicalName="consoles.txt" />
     <EmbeddedResource Include="..\resources\bootlogo.bmp" LogicalName="bootlogo.bmp" />

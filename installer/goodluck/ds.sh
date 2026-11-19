@@ -5,9 +5,10 @@
 # a kill or a power-off still leaves what happened up to that moment. Order:
 # Settings > System > DS emulator (config.txt "ds_emu"):
 #   0 DSperate fast: koukios/bin/dsperate (beebono/DSperate GPL-3.0, GCC + NEON + JIT, system/ds/build_dsperate.py --gcc)
-#   1 DSperate safe: koukios/bin/dsperate-safe (no NEON kernels, no auto-vectorization: if the fast one crashes)
-#   2 DraStic: koukios/drastic/drastic, copied by KoukiOS Studio from YOUR factory image (proprietary: never shipped by us)
-#   DSperate: SELECT+START quits, SELECT+X opens its menu, R2 next layout, L2 swaps the screens (~/.config/dsperate/dsperate.ini)
+#   1 DSperate safe (the default): koukios/bin/dsperate-safe (no NEON kernels, no auto-vectorization)
+#   2 DraStic: koukios/drastic/drastic, copied by KoukiOS Manager from YOUR factory image (proprietary: never shipped by us)
+#     + bin/libkouki_drastic.so (ours): colours fix and screen views, R2 / SELECT+R2 view, R3 swap, SELECT+R3 background
+#   DSperate: FN+START quits, FN+X opens its menu, FN+R1/L1 save/load, FN+R2 fast, R2 next layout, L2 swaps the screens (~/.config/dsperate/dsperate.ini)
 # The chosen one missing: the fast DSperate, then the system's dsperate (goodluckOS main), then RetroArch + desmume2015.
 # Optional koukios/dsperate_args: extra options for one comparison (e.g. --interp, --frameskip 1).
 K=/home/player/koukios
@@ -21,6 +22,7 @@ ROM="$*" # Puppy may pass %s unquoted: the words of a name with spaces are joine
 OUT=/tmp/kouki_ds_out.txt
 T0=$(date +%s)
 EMU=$(sed -n 's/^ds_emu \([0-2]\).*/\1/p' "$K/config.txt" 2>/dev/null)
+[ -z "$EMU" ] && EMU=1 # not chosen yet: DSperate safe, the default
 DSP=""
 DRASTIC=""
 case "$EMU" in
@@ -50,6 +52,33 @@ if [ "$LEVEL" = 2 ]; then
 fi
 
 if [ -n "$DRASTIC" ]; then # its own folder: config, saves and cheats live there (as on the factory system)
+    # DraStic was built for the factory system's SDL (2.0.9, Mali fbdev); here it runs on SDL 2.32 / KMSDRM. Optional
+    # koukios/drastic_env: VAR=value lines exported only for it (e.g. SDL_RENDER_DRIVER=software), to try a fix
+    # on the device without reinstalling; they are logged with the run.
+    if [ -f "$K/drastic_env" ]; then
+        while IFS= read -r line; do
+            case "$line" in '' | '#'*) ;; *=*) export "${line%%=*}=${line#*=}"; echo "drastic env: $line" >>"$LOG" ;; esac
+        done <"$K/drastic_env"
+    fi
+    # its drastic.cfg comes from the factory system, whose gamepad numbers A as button 0 and B as button 1; here A is 1 and
+    # B is 0 (RetroArch's ga36-mb-gamepad.cfg), so A/B were swapped in games and in DraStic's menu. Swapped once: the
+    # factory value (A = 1024) is the mark, so a file already fixed, or remapped by the user, is left alone
+    CFG="$DRASTIC/config/drastic.cfg"
+    if grep -q '^controls_a\[CONTROL_INDEX_A\] = 1024' "$CFG" 2>/dev/null; then
+        sed -i -e '/^controls_[ab]\[/{s/= 1024$/= KOUKI_B1/;s/= 1025$/= 1024/;s/= KOUKI_B1$/= 1025/}' "$CFG" &&
+            echo "ds.sh: DraStic's A/B mapped to this gamepad (drastic.cfg)" >>"$LOG"
+    fi
+    # bin/libkouki_drastic.so (system/ds/kouki_drastic.c), loaded into DraStic: right colours (no stripes) and Advanced
+    # Drastic's 15 screen views on our backgrounds. In game: R2 next view, SELECT+R2 previous, R3 swaps the screens,
+    # SELECT+R3 background; kept in koukios/drastic_view. The views start from DraStic's vertical mode.
+    if [ -f "$K/bin/libkouki_drastic.so" ]; then
+        export LD_PRELOAD="$K/bin/libkouki_drastic.so" KOUKI_DS_VIEW="$K/drastic_view"
+        # a koukios/drastic_dump folder: the 300th frame is saved there once (DraStic's rows + the panel), to diagnose
+        [ -d "$K/drastic_dump" ] && export KOUKI_DS_DUMP="$K/drastic_dump"
+        sed -i 's/^screen_orientation = .*/screen_orientation = 0/' "$CFG" 2>/dev/null
+        echo "ds.sh: DraStic with libkouki_drastic.so ($(tr '\n' ' ' 2>/dev/null <"$K/drastic_view"))${KOUKI_DS_DUMP:+, frame dump on}" >>"$LOG"
+    fi
+    echo "ds.sh: alignment: $( (cat /proc/cpu/alignment 2>/dev/null || echo n/a) | tr '\n' ' ')" >>"$LOG"
     echo "run: $DRASTIC/drastic \"$ROM\"" >>"$LOG"
     cd "$DRASTIC" || exit 1
     DEST=$OUT
@@ -58,6 +87,9 @@ if [ -n "$DRASTIC" ]; then # its own folder: config, saves and cheats live there
     rc=$?
     [ "$rc" != 0 ] && [ "$LEVEL" = 1 ] && { echo "--- drastic output (last 40 lines):"; tail -n 40 "$OUT"; } >>"$LOG"
 elif [ -n "$DSP" ]; then
+    # FN is DSperate's hotkey modifier (padhotkeys.modifier = guide): goodluckOS's mapping (/etc/profile.d/sdl_controller.sh)
+    # gives guide to SELECT (b8) and FN (b10) to nothing, so DSperate gets the same mapping with guide on FN
+    export SDL_GAMECONTROLLERCONFIG="1900c621474133362d4d422047616d00,GA36-MB Gamepad,dpleft:b15,rightx:a2,dpright:b16,rightshoulder:b5,dpdown:b14,righty:a3,leftshoulder:b4,y:b3,x:b2,b:b0,a:b1,dpup:b13,back:b8,leftstick:b11,start:b9,lefty:a1,guide:b10,lefttrigger:b6,righttrigger:b7,rightstick:b12,leftx:a0,platform:Linux"
     if [ "$LEVEL" = 2 ]; then
         {
             ls -l "$DSP" 2>&1

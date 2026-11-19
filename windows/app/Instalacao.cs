@@ -177,14 +177,21 @@ namespace Kouki
         /// file on the card.</summary>
         public static string MergePadHotkeys(string onCard, string ours)
         {
+            // a section starts a line: "[padhotkeys]" inside a comment is not one (that once dropped the real section)
+            int Start(string t, string name)
+            {
+                if (t.StartsWith("[" + name + "]")) return 0;
+                int i = t.IndexOf("\n[" + name + "]", StringComparison.Ordinal);
+                return i < 0 ? -1 : i + 1;
+            }
             string Section(string t, string name)
             {
-                int i = t.IndexOf("[" + name + "]");
+                int i = Start(t, name);
                 if (i < 0) return null;
                 int j = t.IndexOf("\n[", i + 1);
                 return j < 0 ? t.Substring(i) : t.Substring(i, j + 1 - i);
             }
-            string head = ours.Substring(0, ours.IndexOf("[padhotkeys]"));
+            string head = ours.Substring(0, Start(ours, "padhotkeys"));
             string pad = Section(ours, "padhotkeys").TrimEnd('\n') + "\n";
             string rest = onCard;
             int h = rest.IndexOf("\n[") >= 0 && !rest.StartsWith("[") ? rest.IndexOf("\n[") + 1 : 0; // drop our old header
@@ -192,6 +199,54 @@ namespace Kouki
             string oldPad = Section(rest, "padhotkeys");
             if (oldPad != null) rest = rest.Replace(oldPad, "");
             return head + pad + (rest.Trim().Length > 0 ? "\n" + rest.TrimStart('\n') : "");
+        }
+
+        // Windows time zone -> the carousel's list (frontend/src/menu.c TZ_NAMES)
+        static readonly Dictionary<string, string> FusoWindows = new Dictionary<string, string>
+        {
+            { "UTC", "UTC" }, { "Coordinated Universal Time", "UTC" }, { "E. South America Standard Time", "America/Sao_Paulo" },
+            { "Bahia Standard Time", "America/Sao_Paulo" }, { "Tocantins Standard Time", "America/Sao_Paulo" },
+            { "SA Eastern Standard Time", "America/Sao_Paulo" }, { "SA Western Standard Time", "America/Manaus" },
+            { "Central Brazilian Standard Time", "America/Manaus" }, { "Argentina Standard Time", "America/Argentina/Buenos_Aires" },
+            { "Central Standard Time (Mexico)", "America/Mexico_City" }, { "Eastern Standard Time", "America/New_York" },
+            { "Pacific Standard Time", "America/Los_Angeles" }, { "GMT Standard Time", "Europe/Lisbon" }, { "Romance Standard Time", "Europe/Madrid" },
+        };
+
+        /// <summary>
+        /// Full KoukiOS: the PC's time goes to koukios/clock and its time zone to config.txt ("tz"); at power-on
+        /// launcher.sh sets the device clock from that file (the board keeps no time). Returns the zone written, or null when
+        /// the Windows zone is not one the carousel lists (the clock is written anyway).
+        /// </summary>
+        public static string SincronizarRelogio(string raiz, DateTimeOffset agora, TimeZoneInfo fuso)
+        {
+            string k = Path.Combine(raiz, "koukios");
+            Directory.CreateDirectory(k);
+            File.WriteAllText(Path.Combine(k, "clock"), agora.ToUnixTimeSeconds() + "\n");
+            if (!FusoWindows.TryGetValue(fuso.Id, out var tz)) return null;
+            ConfigGravar(raiz, "tz", tz);
+            return tz;
+        }
+
+        /// <summary>Keys of our ini's other sections ([video], [emu]...) added only where the card's file lacks them (a
+        /// key the user set, even commented differently, is never touched).</summary>
+        public static string AddMissingKeys(string onCard, string ours)
+        {
+            var lines = onCard.Replace("\r\n", "\n").TrimEnd('\n').Split('\n').ToList();
+            string sec = null;
+            foreach (var raw in ours.Replace("\r\n", "\n").Split('\n'))
+            {
+                string l = raw.Trim();
+                if (l.StartsWith("[")) { sec = l; continue; }
+                if (sec == null || sec == "[padhotkeys]" || l.Length == 0 || l.StartsWith("#") || !l.Contains("=")) continue;
+                string key = l.Substring(0, l.IndexOf('=')).Trim();
+                int s = lines.FindIndex(x => x.Trim() == sec);
+                if (s < 0) { lines.Add(""); lines.Add(sec); lines.Add(l); continue; }
+                int end = lines.FindIndex(s + 1, x => x.TrimStart().StartsWith("["));
+                if (end < 0) end = lines.Count;
+                bool has = lines.Skip(s + 1).Take(end - s - 1).Any(x => !x.TrimStart().StartsWith("#") && x.Contains("=") && x.Substring(0, x.IndexOf('=')).Trim() == key);
+                if (!has) lines.Insert(end, l);
+            }
+            return string.Join("\n", lines) + "\n";
         }
 
         static string SemBloco(string texto)
@@ -234,7 +289,7 @@ namespace Kouki
                         // ours (header kept even after DSperate writes the file back): refresh only [padhotkeys]
                         string old = File.ReadAllText(dest).Replace("\r\n", "\n"), ours;
                         using (var r = new StreamReader(e.Open())) ours = r.ReadToEnd().Replace("\r\n", "\n");
-                        if (old.Contains("shipped by KoukiOS")) File.WriteAllText(dest, MergePadHotkeys(old, ours), new UTF8Encoding(false));
+                        if (old.Contains("shipped by KoukiOS")) File.WriteAllText(dest, AddMissingKeys(MergePadHotkeys(old, ours), ours), new UTF8Encoding(false));
                         continue;
                     }
                     if (rel.StartsWith(".config/") && File.Exists(dest)) continue; // opções de core: as do usuário ficam
@@ -249,7 +304,44 @@ namespace Kouki
             File.WriteAllText(apps, atual.TrimEnd('\n') + "\n\n" + INI + "\n" + bloco + "\n" + FIM + "\n", new System.Text.UTF8Encoding(false));
             Directory.CreateDirectory(Path.Combine(raiz, "koukios", "labels"));
             Directory.CreateDirectory(Path.Combine(raiz, "roms", "nds"));
+            AtalhosFn(raiz);
             log($"KoukiOS {VersaoEmbutida()} instalado ({raiz}). Já abre no próximo boot.");
+        }
+
+        /// <summary>FN (gamepad button 10) is RetroArch's hotkey: FN+START quits, FN+X menu, FN+R1 / FN+L1 save / load the state,
+        /// FN+R2 fast forward (held), FN+L2 rewind. SELECT is the game's SELECT again. Written to retroarch.cfg and to the
+        /// gamepad's autoconfig (whose own hotkey binds would win).</summary>
+        public static readonly (string, string)[] TeclasFn = {
+            ("input_enable_hotkey_btn", "10"), ("input_exit_emulator_btn", "9"), ("input_menu_toggle_btn", "2"),
+            ("input_save_state_btn", "5"), ("input_load_state_btn", "4"), ("input_hold_fast_forward_btn", "7"), ("input_rewind_btn", "6") };
+        /// <summary>Rewind (FN+L2) only where saving a state every frame is cheap on the A33: NES, Game Boy, Mega Drive.</summary>
+        public static readonly string[] NucleosRewind = { "QuickNES", "FCEUmm", "Gambatte", "Genesis Plus GX" };
+
+        /// <summary>RetroArch's `key = "value"` lines: each key replaced where it is, or added at the end.</summary>
+        public static string DefinirChaves(string texto, IEnumerable<(string, string)> chaves)
+        {
+            var linhas = texto.Replace("\r\n", "\n").TrimEnd('\n').Split('\n').ToList();
+            if (linhas.Count == 1 && linhas[0] == "") linhas.Clear();
+            foreach (var (k, v) in chaves)
+            {
+                string nova = $"{k} = \"{v}\"";
+                int i = linhas.FindIndex(l => l.TrimStart().StartsWith(k) && l.TrimStart().Substring(k.Length).TrimStart().StartsWith("="));
+                if (i >= 0) linhas[i] = nova; else linhas.Add(nova);
+            }
+            return string.Join("\n", linhas) + "\n";
+        }
+
+        static void AtalhosFn(string raiz)
+        {
+            string ra = Path.Combine(raiz, ".config", "retroarch");
+            foreach (var f in new[] { Path.Combine(ra, "retroarch.cfg"), Path.Combine(ra, "autoconfig", "ga36-mb-gamepad.cfg") })
+                if (File.Exists(f)) File.WriteAllText(f, DefinirChaves(File.ReadAllText(f), TeclasFn), new UTF8Encoding(false));
+            foreach (var n in NucleosRewind)
+            {
+                string f = Path.Combine(ra, "config", n, n + ".cfg");
+                Directory.CreateDirectory(Path.GetDirectoryName(f));
+                File.WriteAllText(f, DefinirChaves(File.Exists(f) ? File.ReadAllText(f) : "", new[] { ("rewind_enable", "true") }), new UTF8Encoding(false));
+            }
         }
 
         static void DesinstalarGoodluck(string raiz, Action<string> log)
