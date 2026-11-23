@@ -143,7 +143,7 @@ if __name__ == "__main__":
     for system in sorted(os.listdir(a.roms_dir)):
         if not os.path.isdir(os.path.join(a.roms_dir, system)) or mapping.get(system) == "-":
             continue
-        media = mapping.get(system, "card:0.75")  # no 3D model: flat card with the cover (library.c)
+        media = mapping.get(system, "case_075")  # no model of its own: the 3D game case (library.c)
         if media not in props:
             props[media] = float(media[5:]) if media.startswith("card:") else label_aspect(os.path.join(a.meshes, media + ".mesh"))
         n = pack(a.roms_dir, system, props[media], a.output)

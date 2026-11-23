@@ -16,7 +16,7 @@ FRONT = os.path.dirname(HERE)
 INST = os.path.join(os.path.dirname(FRONT), "installer")
 OUTPUT = os.path.join(INST, "card")
 DROPIN = "storage/.config/system.d/emustation.service.d/koukios.conf"
-VERSION = "0.2.0" + ("-debug" if os.environ.get("KOUKI_DEBUG") else "")  # sh build.sh installer / KOUKI_DEBUG=1 ...
+VERSION = "0.2.1" + ("-debug" if os.environ.get("KOUKI_DEBUG") else "")  # sh build.sh installer / KOUKI_DEBUG=1 ...
 
 CONF_ACTIVE = """# KoukiOS: carousel before EmulationStation. The '-' makes ES open even if KoukiOS fails.
 [Service]
@@ -89,9 +89,21 @@ if __name__ == "__main__":
     open(os.path.join(gk, "VERSAO.txt"), "w", encoding="utf-8").write(VERSION + "\n")
     copy_licenses(gk)
     for origin, dest_ in (("launcher.sh", os.path.join(G, ".local", "launcher.sh")), ("apps.puppy", os.path.join(G, "apps.puppy")),
-                            ("ds.sh", os.path.join(gk, "ds.sh")), ("power.sh", os.path.join(gk, "power.sh")), ("v.sh", os.path.join(gk, "v.sh"))):
+                            ("ds.sh", os.path.join(gk, "ds.sh")), ("power.sh", os.path.join(gk, "power.sh")), ("v.sh", os.path.join(gk, "v.sh")),
+                            ("port.sh", os.path.join(gk, "port.sh"))):
         data = open(os.path.join(INST, "goodluck", origin), "rb").read().replace(b"\r\n", b"\n")
         open(dest_, "wb").write(data)
+    # ports that come with KoukiOS (installer/goodluck/home: the HOME's own paths, as Puppy keeps ports): GAMBIT 21
+    home_extra = os.path.join(INST, "goodluck", "home")
+    for r, _d, fs in os.walk(home_extra):
+        for f in fs:
+            src = os.path.join(r, f)
+            dst = os.path.join(G, os.path.relpath(src, home_extra))
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            data = open(src, "rb").read()
+            if f.endswith((".sh", ".puppy", ".txt")):
+                data = data.replace(b"\r\n", b"\n")
+            open(dst, "wb").write(data)
     open(os.path.join(gk, "volume"), "w", newline="\n").write("50\n")  # 50% at install; v.sh keeps the user's level from then on
     # DS: desmume2015 core built by system/ds/build_desmume.py + options for the A33 (the Studio does not overwrite the user's)
     core = os.path.join(os.path.dirname(INST), "system", "ds", "build", "desmume2015_libretro.so")

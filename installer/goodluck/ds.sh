@@ -37,7 +37,10 @@ PID=""
 
 temp() { for z in /sys/class/thermal/thermal_zone*/temp; do [ -r "$z" ] && printf '%s ' "$(( $(cat "$z") / 1000 ))C"; done; }
 mem() { grep -E '^(MemTotal|MemAvailable|Shmem|SwapTotal|SwapFree):' /proc/meminfo | tr -s ' ' | tr '\n' ' '; }
-trap 'echo "ds.sh: stopped by a signal after $(( $(date +%s) - T0 )) s (emulator pid ${PID:-none})" >>"$LOG"; [ -n "$PID" ] && kill "$PID" 2>/dev/null; sync; exit 143' TERM HUP INT
+# SELECT+START (appd's stop-application) sends SIGTERM to every process of the game at once and kills what is left
+# when the launch script ends: the emulator saves while it exits, so this script waits for it instead of leaving.
+# The signal is only logged: the emulator already got it, and a second one makes it quit without saving
+trap 'echo "ds.sh: stop requested after $(( $(date +%s) - T0 )) s, waiting for the emulator to save and exit" >>"$LOG"' TERM HUP INT
 
 echo "=== $(date) DS: $ROM" >>"$LOG"
 if [ "$LEVEL" = 2 ]; then
@@ -113,6 +116,7 @@ elif [ -n "$DSP" ]; then
     fi
     wait "$PID"
     rc=$?
+    while kill -0 "$PID" 2>/dev/null; do wait "$PID"; rc=$?; done # woken by the stop: the emulator is still saving
     [ -n "$SPID" ] && kill "$SPID" 2>/dev/null
     if [ "$LEVEL" = 1 ] && [ "$rc" != 0 ]; then
         echo "--- dsperate output (last 40 lines):" >>"$LOG"

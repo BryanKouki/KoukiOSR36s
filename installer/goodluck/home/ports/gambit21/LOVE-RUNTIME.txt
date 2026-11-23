@@ -1,0 +1,7 @@
+LOVE runtime of GAMBIT 21 (love-11.5 and lib/), so the port runs on its own.
+
+Taken from the GA36-MB Balatro port, release 2026.11.1 (the runtime only, none of that game):
+Engine: LOVE 11.5 + patches (PortMaster's and custom), zlib/MIT
+Source: https://github.com/PortsMaster/PortMaster-New/tree/main/ports/balatro
+Build script, patches and launcher: https://github.com/rincewindcz/ga36-ports/tree/56252cbc1593a19d02e220ecdf076d00f1d192eb/ports/balatro
+Libraries: Debian trixie armhf binary packages; versions and sources in lib/licenses/SOURCES.txt, licenses in lib/licenses/.

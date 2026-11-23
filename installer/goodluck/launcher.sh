@@ -17,6 +17,20 @@ TZ=$(sed -n 's/^tz \(.*\)/\1/p' "$K/config.txt" 2>/dev/null)
 
 if [ ! -f "$RUN/kouki_booted" ]; then # once per power-on
     : >"$RUN/kouki_booted"
+    # power-on by plugging the charger: the board's U-Boot (the factory one, also on goodluckOS) shows its battery
+    # picture and starts the kernel with androidboot.mode=charger, for a system that would then only charge.
+    # goodluckOS ignores it and started everything; KoukiOS powers off again (the battery keeps charging while off).
+    # The power key starts it as usual. koukios/charge_boot (an empty file) keeps the old behaviour
+    CMDLINE=$(cat "${KOUKI_CMDLINE:-/proc/cmdline}" 2>/dev/null)
+    echo "=== $(date) boot: $CMDLINE" >>"$MSG"
+    case " $CMDLINE " in *" androidboot.mode=charger "*)
+        if [ ! -f "$K/charge_boot" ]; then
+            echo "launcher: powered on by the charger: powering off again (it keeps charging)" >>"$MSG"
+            sync
+            ${KOUKI_POWEROFF:-doas /sbin/poweroff}
+            exit 0
+        fi ;;
+    esac
     sh "$K/v.sh" restore 2>/dev/null # our volume (50% after install) over the system's asound.state
     # clock: no battery-backed clock is read at boot, so it starts in 1970. The time saved at the last power-off
     # (or set in Settings) comes back if it is later (fake-hwclock); doas date is allowed by the KoukiOS patch

@@ -57,6 +57,7 @@ def make_root(name, main_ds, with_dsperate, koukios_bin=False):
     os.makedirs(k)
     shutil.copy(os.path.join(KOUKI, "installer", "goodluck", "apps.puppy"), home)
     shutil.copy(os.path.join(KOUKI, "installer", "goodluck", "ds.sh"), k)
+    shutil.copy(os.path.join(KOUKI, "installer", "goodluck", "port.sh"), k)
     shutil.copytree(os.path.join(FRONT, "assets"), os.path.join(k, "assets"))
     os.makedirs(os.path.join(k, "cores"))
     open(os.path.join(k, "cores", "desmume2015_libretro.so"), "wb").write(b"\x7fELF stand-in")
@@ -75,7 +76,36 @@ def make_root(name, main_ds, with_dsperate, koukios_bin=False):
     return root
 
 
-def launch(root, system, label):
+# an emulator that saves on SIGTERM, like RetroArch: it takes 1 s to write the save, and a SECOND SIGTERM makes it exit
+# at once without saving (RetroArch's own handler does exit(1) on the second signal)
+SAVER = """#!/bin/sh
+echo "{name} running" >"$SAVEDIR/started"
+n=0
+trap 'n=$((n+1)); [ $n -ge 2 ] && exit 1; stop=1' TERM
+while [ -z "$stop" ]; do sleep 0.1; done
+sleep 1
+echo saved >"$SAVEDIR/{name}.sav"
+exit 0
+"""
+# appd's stop-application, then what appd does when the game's main process ends: SIGTERM to every process of the game
+# at once, wait for the main process, then SIGKILL whatever is left (cg_stop)
+APPCTL_STOP = r"""#!/bin/bash
+# a parent that only waits for the script (as a su that forwards signals would), in the game's group too
+bash -c 'trap ":" TERM; bash "$1"; exit $?' su "$1" & MAIN=$!
+for i in $(seq 100); do [ -f "$SAVEDIR/started" ] && break; sleep 0.1; done
+sleep 0.3
+PIDS=$(ps -e | awk -v r=$MAIN 'NR>1{par[$1]=$2} END{k[r]=1; c=1; while(c){c=0; for(p in par) if(!(p in k) && (par[p] in k)){k[p]=1; c=1}} for(p in k) print p}')
+echo "$PIDS" >"$KOUKI_CGPROCS"
+T0=$(date +%s%N)
+kill -TERM $PIDS 2>/dev/null
+wait $MAIN
+echo $(( ($(date +%s%N) - T0) / 1000000 )) >"$SAVEDIR/stop_ms"
+kill -KILL $PIDS 2>/dev/null
+exit 0
+"""
+
+
+def launch(root, system, label, stop=None):
     k = os.path.join(root, "home", "player", "koukios")
     open(os.path.join(k, "state.txt"), "w").write(f"{system} 0\n")
     script = os.path.join(root, f"launch_{label}.sh")
@@ -99,7 +129,12 @@ def launch(root, system, label):
     if os.path.exists(gl):
         os.remove(gl)
     env = dict(os.environ, PATH=os.path.join(root, "stubs") + os.pathsep + os.environ["PATH"])
-    subprocess.run([BASH, run], env=env, timeout=60)
+    if stop:  # stopped as SELECT+START stops it on the device (appd), saves land in the folder `stop`
+        drive = os.path.join(root, "appctl_stop.sh")
+        open(drive, "w", newline="\n").write(APPCTL_STOP)
+        subprocess.run([BASH, drive, run], env=dict(env, SAVEDIR=stop.replace("\\", "/"), KOUKI_CGPROCS=os.path.join(root, "cgprocs").replace("\\", "/")), timeout=60)
+    else:
+        subprocess.run([BASH, run], env=env, timeout=60)
     return open(gl, encoding="utf-8").read() if os.path.exists(gl) else "", log
 
 
@@ -167,5 +202,48 @@ if __name__ == "__main__":
         ok &= check(f"{scen}: ds_emu {emu} runs {expect[5:]}", gl is not None and expect + ":" in gl and "rom exists: yes" in gl, (gl or "")[-500:])
         if not files:
             ok &= check(f"{scen}: the fallback is logged", gl is not None and "is not on the card, using DSperate" in gl, (gl or "")[:500])
+    # SELECT+START on the device = appd's stop-application: the save must be written before anything is killed, for every
+    # way a game runs (RetroArch: GBA, PSP...; DS: DSperate safe/fast, DraStic, the desmume2015 fallback)
+    for scen, system, emu, rel, name in (("stop-retroarch", "psp", None, None, "retroarch"),
+                                         ("stop-dsperate-safe", "nds", 1, "bin/dsperate-safe", "dsperate-safe"),
+                                         ("stop-dsperate-fast", "nds", 0, "bin/dsperate", "dsperate"),
+                                         ("stop-drastic", "nds", 2, "drastic/drastic", "drastic"),
+                                         ("stop-desmume", "nds", None, None, "retroarch")):
+        root = make_root(scen, False, False, False)
+        k = os.path.join(root, "home", "player", "koukios")
+        open(os.path.join(k, "config.txt"), "w").write("log 1\n" + (f"ds_emu {emu}\n" if emu is not None else ""))
+        if rel:
+            os.makedirs(os.path.dirname(os.path.join(k, rel)), exist_ok=True)
+            open(os.path.join(k, rel), "w", newline="\n").write(SAVER.format(name=name))
+        else:
+            open(os.path.join(root, "stubs", "retroarch"), "w", newline="\n").write(SAVER.format(name=name))
+        saves = os.path.join(root, "saves")
+        os.makedirs(saves)
+        gl, log = launch(root, system, "stop", stop=saves)
+        open(os.path.join(root, "stop_game.log"), "w", encoding="utf-8").write(gl or "")
+        ok &= check(f"{scen}: SELECT+START (appd stop) keeps the save", os.path.exists(os.path.join(saves, name + ".sav")),
+                    "the emulator was killed before it saved; " + (gl or "")[-400:])
+        ms = int(open(os.path.join(saves, "stop_ms")).read()) if os.path.exists(os.path.join(saves, "stop_ms")) else 99999
+        ok &= check(f"{scen}: back to the launcher right after the save ({ms} ms, the stand-in saves in 1 s)", ms < 4000)
+    # Ports: Puppy's CATEGORY=Ports entries are a platform; a port's script runs its game (a LOVE runtime) in the
+    # foreground and dies at once on SIGTERM: the game must still get the time to save. A non-port entry is left out
+    root = make_root("stop-port", False, False, False)
+    apps = os.path.join(root, "home", "player", ".local", "share", "applications")
+    port = os.path.join(root, "home", "player", "ports", "gambit")
+    os.makedirs(apps), os.makedirs(port)
+    open(os.path.join(port, "love"), "w", newline="\n").write(SAVER.format(name="love"))
+    open(os.path.join(port, "run.sh"), "w", newline="\n").write('#!/bin/sh\nhere=$(dirname "$0")\nsh "$here/love" game.love\necho "run.sh after love"\n')
+    rs = port.replace("\\", "/") + "/run.sh"
+    open(os.path.join(apps, "gambit.puppy"), "w", newline="\n").write(f"[ENTRY]\nCATEGORY=Ports\nNAME=GAMBIT 21\nCOMMAND=sh {rs}\n")
+    open(os.path.join(apps, "aaa.puppy"), "w", newline="\n").write("[ENTRY]\nCATEGORY=Tools\nNAME=AAA Tool\nCOMMAND=echo NOT-A-PORT\n")
+    saves = os.path.join(root, "saves")
+    os.makedirs(saves)
+    gl, log = launch(root, "ports", "stop", stop=saves)
+    open(os.path.join(root, "stop_game.log"), "w", encoding="utf-8").write(gl or "")
+    ok &= check("ports: platform found, the port launched (not the Tools entry)", gl is not None and "port.sh: sh " in gl and "NOT-A-PORT" not in gl, (gl or "")[-400:] + (log or "")[-300:])
+    ok &= check("stop-port: SELECT+START keeps the LOVE game's save", os.path.exists(os.path.join(saves, "love.sav")), (gl or "")[-400:])
+    ms = int(open(os.path.join(saves, "stop_ms")).read()) if os.path.exists(os.path.join(saves, "stop_ms")) else 99999
+    ok &= check(f"stop-port: back to the launcher right after the save ({ms} ms)", ms < 4000)
+    ok &= check("stop: the stop is logged", "stop: SELECT+START, the game saved and closed" in (gl or ""), (gl or "")[-300:])
     print("ALL PASS" if ok else "FAILURES")
     sys.exit(0 if ok else 1)
