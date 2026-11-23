@@ -1,10 +1,10 @@
 # KoukiOS
 
-A lightweight frontend for the **R36S clone GA36-MB V1.2** that shows every game as a **3D cartridge or disc** in a
-carousel instead of a list. It launches games through the system's own mechanism and gives the whole machine back to
+A lightweight frontend for the **R36S clone GA36-MB V1.2** that shows every game as a **3D cartridge, disc or game
+case** in a carousel instead of a list. It launches games through the system's own mechanism and gives the whole machine back to
 the emulator while you play.
 
-![3D carousel (left) and 2D mode (right)](docs/img/carrossel.png)
+![KoukiOS: GBA cartridge, DS and PSP game cases, the Ports platform, Settings and the power menu (made-up games and covers)](docs/img/carrossel.png)
 
 > **Tested on:** R36S clone, board **GA36-MB V1.2 20260416**, screen **panel 2**, factory image
 > `GA36-UDT-ARKOS-TF-R-20260825` (EmuELEC 4.7, shown as "ArkOS 2.0").
@@ -18,7 +18,7 @@ the emulator while you play.
 |---------|------|------------|
 | **Factory** | your card's factory image | the factory system on a new card of any size, with your ROMs |
 | **Factory + KoukiOS** | the same | the carousel opens before EmulationStation |
-| **KoukiOS** | its own system, derived from [goodluckOS](https://github.com/CodeZombie/goodluckOS) (mainline kernel, fast boot) | the carousel is the launcher, **Nintendo DS** added (PSP already there), KoukiOS name, logos and boot cat |
+| **KoukiOS** | its own system, derived from [goodluckOS](https://github.com/CodeZombie/goodluckOS) (mainline kernel, fast boot) | the carousel is the launcher, **Nintendo DS** added (PSP already there), **Ports**, FN hotkeys, KoukiOS name, logos and boot cat |
 
 ## What it does
 
@@ -26,18 +26,24 @@ the emulator while you play.
   outline and banded light; the **game label stays sharp** at 640x480. Anti-aliasing levels: Pixel 4x/3x/2x, Sharp 1x,
   Smooth 2x. Spring, showcase pose, sway and rest come from [Cartouche](CREDITS.md) (GPL-3.0).
 - **2D mode:** only the front cover, large and flat.
-- **12 media:** GB/GBC, GBA, NES, Famicom, SNES (US and PAL), N64, Mega Drive, Master System, DS card, PS1 and
-  Dreamcast discs. Consoles without a model use KoukiOS's own **game card** (light body, a cut corner, the cover large
-  and inset, soft shadow). Labels are never stretched: a cover is cropped only when at least 70% of it stays, otherwise
-  it is fitted whole.
+- **3D media:** cartridges for GB/GBC, GBA, NES, Famicom, SNES (US and PAL), N64, Mega Drive and Master System, PS1 and
+  Dreamcast discs. Consoles without a model of their own (PSP, Game Gear, Ports...) get KoukiOS's own **3D game case**,
+  PSP-style: rounded, with thickness, the cover set into its front; the **DS** gets one close around its box art.
+  Labels are never stretched: a cover is cropped only when at least 70% of it stays, otherwise it is fitted whole.
 - **Socket-style settings:** Platforms (hide, reorder), Appearance (9 palettes, dark mode, dots / crosses / lava lamp
   background), Display (anti-aliasing, 2D/3D, max FPS, log level, language), Carousel (sort, fill with duplicates,
   open to Favorites, L2/R2 fast skip or jump by letter), Games (playtime, hidden games, save backups and trash),
   Audio (Master / Music / Effects, background music, random mode, track list, mute all), Controls, **System**
-  (start with KoukiOS or Puppy, DS emulator, date and time, time zone), About (name, author, where the licenses are).
-- **Power menu** with a short tap on the power button: power off, restart, classic menu. Another tap closes it.
+  (start with KoukiOS or Puppy, DS emulator, date and time, time zone, power off or restart), Stats (playtime, last and
+  most played), About (name, author, where the licenses are).
+- **Power menu** with a short tap on the power button, or from Settings > System: power off, restart, classic menu.
+  Another tap closes it.
 - **Inspect (X):** material and colour of the media, **Favorite** (its own platform) and **Hide game**, playtime and
   the game's description from `gamelist.xml`.
+- **Ports** (full KoukiOS): Puppy's ports as a platform of their own, each with its icon as the cover. **GAMBIT 21**
+  (pocket blackjack) comes with KoukiOS, with its own LÖVE runtime.
+- **Your save is kept:** **SELECT+START** quits a game, waits for the emulator to write the save, and is back in the
+  carousel about a second later.
 - **Background music:** MP3/WAV files in `koukios/background-menu`, played in order and looped (off by default).
 - **Languages:** English, Português (Brasil), Español, switched live (`frontend/assets/lang/*.json`).
 - **Reads what ES already uses:** `es_systems.cfg`, `gamelist.xml` and `emuelec.conf` (including the per-game core),
@@ -76,19 +82,24 @@ only at the moment of writing a card (a separate helper process); everything els
   **Covers for: Puppy** does the same for Puppy's own covers (192x128, in `roms\<system>\icons`), with its own
   label/box choice.
 - **Ports:** the ports on a KoukiOS complete card (the carousel shows them as the Ports platform); add one by dropping
-  its `.zip`, remove one to the Recycle Bin. GAMBIT 21 comes with KoukiOS.
+  its `.zip` (only `ports/` and its menu entry and icon are taken), remove one to the Recycle Bin.
 - **Saves:** PC on one side, card on the other: send/bring (always a copy), convert `.srm` ↔ `.sav` ↔ `.dsv`
   (DraStic/DeSmuME footer), full backup and restore. A save replaced on the card goes to its trash.
 - **Settings:** your device (recorded by KoukiOS on the card) and each emulator classed LIGHT / MEDIUM / HEAVY for it.
   Profiles *Smooth*, *Balanced*, *Quality* write real core options and RetroArch overrides (KoukiOS complete);
   the card's own files are backed up first and *Restore selected* puts them back exactly. Also: DS emulator, start
-  with KoukiOS/Puppy, and copying DraStic from your own factory image (never distributed).
+  with KoukiOS/Puppy, copying DraStic from your own factory image (never distributed), syncing the clock with the PC,
+  and RetroArch's periodic save (off by default; every 30 minutes, or what you type, when ticked).
 - **Diagnostics:** reads the card's logs and explains failures in plain words (missing BIOS, damaged emulator, DS
   crash, out of memory...) with a one-click fix where one exists.
 
 ![KoukiOS Manager](docs/img/manager/1_install_selected_en.png)
 
 More screenshots, in the three languages: [docs/img/manager](docs/img/manager).
+
+To see KoukiOS on Windows without the handheld, `python frontend/tools/make_preview.py` builds **KoukiOS Preview**:
+the carousel over a sample KoukiOS complete card (sample games of 11 consoles with their covers fetched by the
+Manager's own logic), opened with `Abrir KoukiOS.bat`. It stays on your PC (the covers are third-party art).
 
 ### KoukiOS (full system, goodluckOS base)
 
@@ -107,8 +118,13 @@ On the full KoukiOS:
 - **Start with:** KoukiOS (default) or Puppy. Holding **B** at power-on always opens Puppy, and an empty
   `koukios/DISABLED` file turns KoukiOS off.
 - **Apps (B):** Puppy's own applications (System Settings, RetroArch...). Puppy itself is in the power menu.
-- Cards written before these changes get the system part (volume keys, clock) with **Installation > Update the card's
-  system** in the Manager, without erasing anything.
+- **Charging:** plugging the charger into a powered-off handheld no longer starts the whole system: the board's U-Boot
+  starts it in "charge mode" and KoukiOS powers off again at once (it keeps charging); the power key starts it as usual.
+- **FN** is the hotkey in games (RetroArch and DSperate): **FN+START** quits, **FN+X** the emulator's menu,
+  **FN+R1 / FN+L1** save / load the state, **FN+R2** fast forward, **FN+L2** rewind (NES, Game Boy, Mega Drive).
+  goodluckOS's own FN combos stay (FN+volume brightness, FN+up the HUD, FN+down the audio output).
+- Cards written before these changes get the system part (volume keys, clock, the boot cat) with **Installation >
+  Update the card's system** in the Manager, without erasing anything.
 
 **Nintendo DS**, chosen in Settings > System:
 
@@ -156,6 +172,8 @@ Your own images win: `koukios\labels_manual\<system>\<ROM file name without exte
 | short tap on power | power menu (power off, restart, classic menu); another tap closes it |
 | hold **B** at power-on | skip KoukiOS and open ES (or Puppy) |
 | volume keys | volume; 0% is real silence and the level is kept (full KoukiOS) |
+| **SELECT+START** in a game | quit, keeping the save (full KoukiOS) |
+| **FN** + buttons in a game | hotkeys: see above (full KoukiOS) |
 
 ## Build (Windows)
 
@@ -180,7 +198,11 @@ python windows/app/build_exe.py   # KoukiOS-Manager.exe (needs the .NET SDK; bui
 - `sh frontend/build.sh fixture` runs the carousel on the PC with a fake `/storage` (real configs + test games).
 - `python -I frontend/tools/captures.py --lang en` captures every screen at 640x480 and checks them;
   `frontend/tools/bench.py` prints the time per render stage; `frontend/tools/check_lang.py` checks the translations.
-- `frontend/tools/gen_meshes.py` rebuilds the meshes from Cartouche's source code.
+- `frontend/tools/gen_meshes.py` rebuilds the meshes from Cartouche's source code; `gen_case.py` makes the 3D game
+  cases.
+- `frontend/tools/make_preview.py` builds KoukiOS Preview (above); `make_readme_shots.py` makes this page's picture
+  from a demo card with made-up games and covers.
+- `system/ds/build_kouki_drastic.py` builds the library loaded into the user's own DraStic (colours, screen views).
 
 ## Layout
 
