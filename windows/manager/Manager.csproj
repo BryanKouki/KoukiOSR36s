@@ -11,7 +11,7 @@
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <Version>0.2.0</Version>
+    <Version>0.2.1</Version>
     <Product>KoukiOS Manager</Product>
     <DebugType>none</DebugType>
     <Deterministic>true</Deterministic>
@@ -33,7 +33,7 @@
   <ItemGroup>
     <Compile Remove="tests\**" />
     <None Remove="tests\**" />
-    <Compile Include="..\app\Cartao.cs;..\app\Instalacao.cs;..\app\Labels.cs;..\app\LabelBusca.cs;..\app\Roms.cs;..\app\Saves.cs;..\app\DraStic.cs;..\app\CapasPuppy.cs" />
+    <Compile Include="..\app\Cartao.cs;..\app\Instalacao.cs;..\app\Labels.cs;..\app\LabelBusca.cs;..\app\Roms.cs;..\app\Saves.cs;..\app\DraStic.cs;..\app\CapasPuppy.cs;..\app\Ports.cs" />
     <EmbeddedResource Include="..\app\resources\card.zip" LogicalName="card.zip" />
     <EmbeddedResource Include="..\app\resources\consoles.txt" LogicalName="consoles.txt" />
     <EmbeddedResource Include="..\app\resources\bootlogo.bmp" LogicalName="bootlogo.bmp" />

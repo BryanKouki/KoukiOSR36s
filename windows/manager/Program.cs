@@ -70,11 +70,11 @@ namespace Kouki.Manager
         static void Capture(MainForm f, string dir)
         {
             Directory.CreateDirectory(dir);
-            string[] names = { "1_install", "2_roms", "3_covers", "4_saves", "5_settings", "6_diagnostics" };
+            string[] names = { "1_install", "2_roms", "3_covers", "4_ports", "5_saves", "6_settings", "7_diagnostics" };
             for (int lang = 0; lang < 3; lang++)
             {
                 L.Set(lang, false); // screenshots do not change the user's language
-                for (int t = 0; t < 6; t++)
+                for (int t = 0; t < MainForm.NPages; t++)
                 {
                     var p = f.PageAt(t);
                     p.Shown();

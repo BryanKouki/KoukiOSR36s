@@ -245,11 +245,14 @@ namespace Kouki
             if (!EhAdmin()) throw new UnauthorizedAccessException("Precisa de administrador.");
             string num = PowerShell($"(Get-Partition -DriveLetter {letra[0]}).DiskNumber").Trim();
             if (!int.TryParse(num, out int n)) throw new IOException("Não achei o disco do cartão " + letra);
-            bool marca, gato;
+            bool completo = Instalacao.Goodluck(letra.Substring(0, 2) + "\\"), marca = false, gato;
             using (var leitura = AbrirDisco(n, false))
             {
-                marca = ConferirMarca(leitura, out int ja0).Count > 0;
-                if (!marca) log($"Sistema do cartão já atualizado ({ja0} trechos).");
+                if (completo) // the system patch is goodluckOS's; the factory system + KoukiOS only gets the cat
+                {
+                    marca = ConferirMarca(leitura, out int ja0).Count > 0;
+                    if (!marca) log($"Sistema do cartão já atualizado ({ja0} trechos).");
+                }
                 gato = GatoFalta(leitura, out _, out _);
                 if (!gato) log("O gato do KoukiOS já está na tela de abertura.");
             }

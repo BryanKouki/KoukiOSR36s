@@ -87,6 +87,9 @@ namespace Kouki.Manager
                     Instalacao.Recurso("bootlogo.bmp").CopyTo(m);
                     if (m.Length == Cartao.TAM_BOOTLOGO) plan.NovoBootlogo = m.ToArray();
                 }
+            // said either way: a boot picture left as it was must not look like a success
+            if (cat) log(plan.NovoBootlogo != null ? "Boot screen: the KoukiOS cat replaces bootlogo.bmp (checked with the rest of the system)."
+                                                  : "Boot screen NOT changed: this image has no bootlogo.bmp of the expected size (640x480, 921,654 bytes) in its boot partition.");
             var tk = CancellationToken.None;
             letter = Cartao.Gravar(plan, log, progress, tk);
             progress(0);

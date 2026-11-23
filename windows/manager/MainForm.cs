@@ -32,12 +32,13 @@ namespace Kouki.Manager
 
     public class MainForm : Form
     {
-        public static string Version = "0.2.0";
+        public static string Version = "0.2.1";
         readonly Panel side = new Panel { Dock = DockStyle.Left, Width = 256, BackColor = Th.Side };
         readonly Panel content = new Panel { Dock = DockStyle.Fill, BackColor = Th.Bg };
         readonly StatusBar status = new StatusBar { Dock = DockStyle.Bottom, Height = 48 };
         readonly KNav[] nav;
-        readonly Page[] pages = new Page[6];
+        public const int NPages = 7;
+        readonly Page[] pages = new Page[NPages];
         readonly Func<Page>[] makers;
         readonly KDropdown lang = new KDropdown();
         public int Current = -1;
@@ -54,15 +55,15 @@ namespace Kouki.Manager
             Font = Th.Body;
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
             Jobs.Ui = this;
-            makers = new Func<Page>[] { () => new PageInstall(), () => new PageRoms(), () => new PageCovers(), () => new PageSaves(), () => new PageSettings(), () => new PageDiag() };
+            makers = new Func<Page>[] { () => new PageInstall(), () => new PageRoms(), () => new PageCovers(), () => new PagePorts(), () => new PageSaves(), () => new PageSettings(), () => new PageDiag() };
             var names = new Func<string>[]
             {
-                () => L.S("Installation", "Instalação", "Instalación"), () => "ROMs", () => L.S("Covers", "Capas", "Carátulas"),
+                () => L.S("Installation", "Instalação", "Instalación"), () => "ROMs", () => L.S("Covers", "Capas", "Carátulas"), () => "Ports",
                 () => "Saves", () => L.S("Settings", "Ajustes", "Ajustes"), () => L.S("Diagnostics", "Diagnóstico", "Diagnóstico"),
             };
-            var glyphs = new[] { Th.IcoDownload, Th.IcoGame, Th.IcoImage, Th.IcoSave, Th.IcoSettings, Th.IcoPulse };
-            nav = new KNav[6];
-            for (int i = 0; i < 6; i++)
+            var glyphs = new[] { Th.IcoDownload, Th.IcoGame, Th.IcoImage, Th.IcoArchive, Th.IcoSave, Th.IcoSettings, Th.IcoPulse };
+            nav = new KNav[NPages];
+            for (int i = 0; i < NPages; i++)
             {
                 int k = i;
                 nav[i] = new KNav(names[i], glyphs[i]);
@@ -102,7 +103,7 @@ namespace Kouki.Manager
         {
             if (i == Current) return;
             if (pages[i] == null) { pages[i] = makers[i](); pages[i].Dock = DockStyle.Fill; content.Controls.Add(pages[i]); }
-            for (int k = 0; k < 6; k++) { nav[k].Selected = k == i; nav[k].Invalidate(); if (pages[k] != null) pages[k].Visible = k == i; }
+            for (int k = 0; k < NPages; k++) { nav[k].Selected = k == i; nav[k].Invalidate(); if (pages[k] != null) pages[k].Visible = k == i; }
             Current = i;
             pages[i].Relayout();
             pages[i].Shown();

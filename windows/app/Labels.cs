@@ -122,14 +122,28 @@ namespace Kouki
         static Indice ObterIndice(string sistemaLibretro, Action<string> log)
         {
             if (indices.TryGetValue(sistemaLibretro, out var ja)) return ja;
+            ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             var idx = new Indice { Url = "https://thumbnails.libretro.com/" + Uri.EscapeDataString(sistemaLibretro) + "/Named_Boxarts/" };
             try
             {
-                string html;
-                using (var w = new WebClient { Encoding = Encoding.UTF8 }) html = w.DownloadString(idx.Url);
-                foreach (Match m in Regex.Matches(html, "href=\"([^\"]+\\.png)\""))
+                List<string> nomes;
+                try
                 {
-                    string nome = Uri.UnescapeDataString(WebUtility.HtmlDecode(m.Groups[1].Value));
+                    string html;
+                    using (var w = new WebClient { Encoding = Encoding.UTF8 }) html = w.DownloadString(idx.Url);
+                    nomes = Regex.Matches(html, "href=\"([^\"]+\\.png)\"").Cast<Match>().Select(m => Uri.UnescapeDataString(WebUtility.HtmlDecode(m.Groups[1].Value))).ToList();
+                }
+                catch (WebException ex)
+                {
+                    // thumbnails.libretro.com answers 404 for everything at times (seen 2026-11-23); the same files are the
+                    // libretro-thumbnails repositories on GitHub: their list from the API, the images from raw
+                    log($"  thumbnails.libretro.com: {ex.Message}; usando o GitHub (libretro-thumbnails)");
+                    string repo = sistemaLibretro.Replace(' ', '_');
+                    idx.Url = "https://raw.githubusercontent.com/libretro-thumbnails/" + Uri.EscapeDataString(repo) + "/master/Named_Boxarts/";
+                    nomes = ListaGitHub(repo);
+                }
+                foreach (string nome in nomes)
+                {
                     string n = Normalizar(nome);
                     if (!idx.PorNome.TryGetValue(n, out var l))
                     {
@@ -147,6 +161,31 @@ namespace Kouki
             catch (Exception ex) { log($"  sem lista de capas de {sistemaLibretro}: {ex.Message}"); idx = null; }
             indices[sistemaLibretro] = idx;
             return idx;
+        }
+
+        /// <summary>Box art file names of a libretro-thumbnails repository (GitHub's tree API: one request; kept 7 days in
+        /// %LOCALAPPDATA%\KoukiOS, as the API allows 60 requests an hour without an account).</summary>
+        static List<string> ListaGitHub(string repo)
+        {
+            string cache = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KoukiOS", "thumbs_" + repo + ".txt");
+            if (File.Exists(cache) && DateTime.Now - File.GetLastWriteTime(cache) < TimeSpan.FromDays(7))
+                return File.ReadAllLines(cache).Where(l => l.Length > 0).ToList();
+            string Api(string path)
+            {
+                using (var w = new WebClient { Encoding = Encoding.UTF8 })
+                {
+                    w.Headers["User-Agent"] = "KoukiOS-Manager"; // the API refuses requests without one
+                    return w.DownloadString("https://api.github.com/repos/libretro-thumbnails/" + Uri.EscapeDataString(repo) + "/git/trees/" + path);
+                }
+            }
+            // the root, then only Named_Boxarts: a recursive tree of a big repository (Nintendo DS) fails with 500
+            var pasta = Regex.Match(Api("master"), "\"path\":\"Named_Boxarts\",\"mode\":\"[0-9]+\",\"type\":\"tree\",\"sha\":\"([0-9a-f]+)\"");
+            if (!pasta.Success) throw new InvalidDataException(repo + ": sem Named_Boxarts");
+            var nomes = Regex.Matches(Api(pasta.Groups[1].Value), "\"path\":\"([^\"]+\\.png)\"").Cast<Match>()
+                             .Select(m => Regex.Unescape(m.Groups[1].Value)).ToList();
+            Directory.CreateDirectory(Path.GetDirectoryName(cache));
+            File.WriteAllLines(cache, nomes);
+            return nomes;
         }
 
         static string Achar(Indice idx, string rom)
@@ -426,6 +465,24 @@ namespace Kouki
             File.WriteAllText(f, "# KoukiOS Manager: covers chosen without a good match (check them in the Covers tab)\n" + string.Join("\n", a.OrderBy(x => x)) + "\n");
         }
 
+        /// <summary>A KLBL pack (what the carousel reads): 128x128 RGB565 textures by FNV-1a of the game's file name. No
+        /// entries: the file is removed. false when empty.</summary>
+        public static bool EscreverPack(string pack, SortedDictionary<uint, byte[]> entradas)
+        {
+            if (entradas.Count == 0) { if (File.Exists(pack)) File.Delete(pack); return false; }
+            Directory.CreateDirectory(Path.GetDirectoryName(pack));
+            using (var o = new BinaryWriter(File.Create(pack)))
+            {
+                o.Write(Encoding.ASCII.GetBytes("KLBL"));
+                o.Write(1u);
+                o.Write((uint)entradas.Count);
+                uint ofs = 12 + 8 * (uint)entradas.Count, k = 0;
+                foreach (var h in entradas.Keys) { o.Write(h); o.Write(ofs + k++ * 32768); }
+                foreach (var d in entradas.Values) o.Write(d);
+            }
+            return true;
+        }
+
         // ---------- label or box: the user's choice for the carousel, kept on the card ----------
         static string ArqTipo(string raiz) => Path.Combine(raiz, "koukios", "labels_manual", "type.txt");
         /// <summary>true: the carousel's covers are the box art; false (default): the cartridge label where there are scans.</summary>
@@ -518,7 +575,7 @@ namespace Kouki
                 // sis: nome da pasta no cartão (nome do .pack, lido pelo carrossel); es: nome das tabelas
                 string sis = pastas[si], es = Roms.NomeEs(sis), dir = Path.Combine(roms, sis);
                 // sem modelo 3D: "card:<largura/altura>" (cartão com a capa de frente); padrão como em biblioteca.c
-                string midia = midiaDe.TryGetValue(es, out var mm) ? mm : "card:0.75";
+                string midia = midiaDe.TryGetValue(es, out var mm) ? mm : "case_075";
                 double prop = midia.StartsWith("card:") && double.TryParse(midia.Substring(5), System.Globalization.NumberStyles.Float,
                                   System.Globalization.CultureInfo.InvariantCulture, out var pl) ? pl
                             : proporcoes.TryGetValue(midia, out var pp) ? pp : 0.75;
@@ -608,22 +665,13 @@ namespace Kouki
                     try { entradas[Fnv1a(kv.Key)] = Para565(fonte, prop, fonte == capa ? 0.3 : 0.5); }
                     catch (Exception ex) { log($"  {sis}/{kv.Key}: imagem ilegível ({ex.Message})"); }
                 }
-                string pack = Path.Combine(saida, sis + ".pack");
-                if (entradas.Count == 0) { if (File.Exists(pack)) File.Delete(pack); continue; }
-                using (var o = new BinaryWriter(File.Create(pack)))
-                {
-                    o.Write(Encoding.ASCII.GetBytes("KLBL"));
-                    o.Write(1u);
-                    o.Write((uint)entradas.Count);
-                    uint ofs = 12 + 8 * (uint)entradas.Count, k = 0;
-                    foreach (var h in entradas.Keys) { o.Write(h); o.Write(ofs + k++ * 32768); }
-                    foreach (var d in entradas.Values) o.Write(d);
-                }
+                if (!EscreverPack(Path.Combine(saida, sis + ".pack"), entradas)) continue;
                 totalLabels += entradas.Count;
                 log($"{sis,-16} {entradas.Count,5} labels de {jogos.Count} jogos ({midia})");
                 progresso((si + 1.0) / pastas.Count);
             }
             SalvarAproximadas(raiz, aprox);
+            if (soSistema == null || soSistema == "ports") Ports.GerarPack(raiz, log); // the ports' icons (not under roms\)
             progresso(1);
             log($"Pronto: {totalLabels} labels" + (baixar ? $", {baixadas} capas baixadas para koukios\\labels_manual" : "") + ".");
         }

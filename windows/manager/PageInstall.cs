@@ -260,7 +260,7 @@ namespace Kouki.Manager
             int bx = x;
             var list = new List<KButton> { bInstall };
             if (Card.HasKouki) list.Add(bOnOff);
-            if (Card.Full) list.Add(bSystem);
+            if (Card.Full || Card.HasKouki) list.Add(bSystem); // the factory system + KoukiOS: only the boot cat
             if (Card.HasKouki) { list.Add(bLog); list.Add(bUninstall); list.Add(bRemove); }
             foreach (var b in new[] { bInstall, bOnOff, bSystem, bLog, bUninstall, bRemove }) b.Visible = list.Contains(b);
             foreach (var b in list)

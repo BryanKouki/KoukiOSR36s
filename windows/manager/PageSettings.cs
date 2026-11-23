@@ -36,6 +36,12 @@ namespace Kouki.Manager
                        $"Total: {Stats.Time(total)} en {stats.Count} juegos.   Jugado por última vez: {last.Name} ({Stats.Date(last)}).");
         }
         KButton syncClock;
+        // RetroArch's periodic save of the game's save: off by default; when ticked, every `autoMin` minutes (30 at first)
+        readonly KCheck autosave = new KCheck(() => L.S("RetroArch: also save the game's save every", "RetroArch: salvar o save do jogo também a cada",
+                                                        "RetroArch: guardar también la partida cada"));
+        readonly KInput autoMin = new KInput { Text = "30" };
+        readonly KLabel autoUnit = new KLabel(() => L.S("minutes (off: only when the game is closed)", "minutos (desligado: só ao fechar o jogo)",
+                                                        "minutos (apagado: solo al cerrar el juego)"), Th.Small, Th.G400);
         Device dev = new Device();
         List<Emulator> factory = new List<Emulator>(), optimised = new List<Emulator>();
         Dictionary<string, Profile> cur = new Dictionary<string, Profile>();
@@ -198,7 +204,10 @@ namespace Kouki.Manager
                                          "Iniciar com Puppy: ao ligar abre o Puppy, e a entrada \"KoukiOS\" do Puppy volta. Segurar B ao ligar sempre abre o Puppy; o arquivo koukios\\DISABLED desliga o KoukiOS.",
                                          "Iniciar con Puppy: al encender se abre Puppy y su entrada \"KoukiOS\" vuelve. Mantener B al encender siempre abre Puppy; el archivo koukios\\DISABLED desactiva KoukiOS."),
                                  Th.Small, Th.G400, true);
-            foreach (Control c in new Control[] { dsEmu, startWith, drastic, syncClock, kNote }) kBox.Controls.Add(c);
+            foreach (Control c in new Control[] { dsEmu, startWith, drastic, syncClock, autosave, autoMin, autoUnit, kNote }) kBox.Controls.Add(c);
+            autosave.Changed += SaveAutosave;
+            autoMin.Box.Leave += (s, e) => { if (autosave.Checked) SaveAutosave(); };
+            autoMin.Box.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; if (autosave.Checked) SaveAutosave(); } };
         }
 
         string DevText()
@@ -252,6 +261,19 @@ namespace Kouki.Manager
             try { Instalacao.ConfigGravar(Card.Root, k, v); Jobs.Log($"config.txt: {k} {v}"); } catch (Exception ex) { Jobs.Log(ex.Message); }
         }
 
+        /// <summary>Writes the choice into the card's retroarch.cfg: any whole number of minutes from 1, else 30.</summary>
+        void SaveAutosave()
+        {
+            if (reading || Card.Root == null) return;
+            if (!int.TryParse(autoMin.Text.Trim(), out int m) || m < 1) { m = 30; autoMin.Text = "30"; }
+            try
+            {
+                Instalacao.AutosaveGravar(Card.Root, autosave.Checked ? m : 0);
+                Jobs.Log("RetroArch autosave: " + (autosave.Checked ? m + " min" : L.S("off", "desligado", "apagado")));
+            }
+            catch (Exception ex) { Dlg.Error(this, "RetroArch", ex.Message); }
+        }
+
         void Buttons()
         {
             optimise.Enabled = Card.Full && optList.Selected.Count > 0 && !Jobs.Busy;
@@ -259,6 +281,7 @@ namespace Kouki.Manager
             optList.Enabled = restList.Enabled = profile.Enabled = Card.Full && !Jobs.Busy;
             dsEmu.Enabled = drastic.Enabled = syncClock.Enabled = Card.HasKouki && Card.Full && !Jobs.Busy;
             startWith.Enabled = Card.Full && !Jobs.Busy;
+            autosave.Enabled = autoMin.Enabled = Card.Full && !Jobs.Busy && Instalacao.AutosaveSegundos(Card.Root) >= 0;
         }
 
         void Load()
@@ -275,6 +298,10 @@ namespace Kouki.Manager
             if (!int.TryParse(u == null ? null : Instalacao.ConfigLer(u, "ds_emu"), out int ds)) ds = 1; // DSperate safe, the default
             dsEmu.Index = dsPrev = Math.Max(0, Math.Min(2, ds));
             startWith.Index = u != null && Instalacao.ConfigLer(u, "start_with") == "1" ? 1 : 0;
+            int secs = u != null && Card.Full ? Instalacao.AutosaveSegundos(u) : 0;
+            autosave.Checked = secs > 0;
+            autoMin.Text = secs > 0 ? Math.Max(1, secs / 60).ToString() : "30";
+            autosave.Invalidate();
             reading = false;
             Relayout();
         }
@@ -324,6 +351,10 @@ namespace Kouki.Manager
             int dw = drastic.PreferredWidth, cw = syncClock.PreferredWidth;
             drastic.SetBounds(20, y, dw, 42);
             syncClock.SetBounds(20 + dw + 12, y, cw, 42); y += 54;
+            int aw = Math.Min(430, iw - 220);
+            autosave.SetBounds(20, y + 6, aw, 28);
+            autoMin.SetBounds(20 + aw + 8, y, 70, 40);
+            autoUnit.SetBounds(20 + aw + 86, y + 10, iw - aw - 86, 22); y += 52;
             int kh = kNote.Measure(iw);
             kNote.SetBounds(20, y, iw, kh); y += kh + 18;
             f.Put(kBox, y, 32);

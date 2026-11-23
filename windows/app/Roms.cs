@@ -104,7 +104,7 @@ namespace Kouki
             {
                 string nome = Path.GetFileName(pasta), es = NomeEs(nome);
                 if (!Consoles().TryGetValue(es, out var c)) continue;
-                string m = midia.TryGetValue(nome, out var mm) ? mm : midia.TryGetValue(es, out mm) ? mm : "card:0.75";
+                string m = midia.TryGetValue(nome, out var mm) ? mm : midia.TryGetValue(es, out mm) ? mm : "case_075";
                 if (m == "-") continue;
                 string tipo = m.StartsWith("card:") ? "capa plana" : "3D " + m;
                 string nucleo = gl ? (NucleoKoukios.TryGetValue(nome, out var n) ? n : "?") : "padrão do EmulationStation";

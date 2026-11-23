@@ -212,7 +212,7 @@ static class Tests
         var p1 = Process.Start(new ProcessStartInfo(exe, $"--card \"{card}\" --capture \"{caps}\"") { UseShellExecute = false });
         p1.WaitForExit(240000);
         var pngs = Directory.Exists(caps) ? Directory.GetFiles(caps, "*.png") : new string[0];
-        Ok(p1.ExitCode == 0 && pngs.Length == 21, $"window: 21 screens (6 tabs + chosen card, 3 languages) drawn, exit {p1.ExitCode}, {sw.ElapsedMilliseconds} ms");
+        Ok(p1.ExitCode == 0 && pngs.Length == 24, $"window: 24 screens (7 tabs + chosen card, 3 languages) drawn, exit {p1.ExitCode}, {sw.ElapsedMilliseconds} ms");
         int blank = pngs.Count(pf => { using (var b = new Bitmap(pf)) { var c0 = b.GetPixel(600, 300); return Enumerable.Range(0, 40).All(i => b.GetPixel(300 + i * 20, 100 + i * 12) == c0); } });
         Ok(blank == 0, "window: no blank screen");
         string big = Path.Combine(tmp, "big");

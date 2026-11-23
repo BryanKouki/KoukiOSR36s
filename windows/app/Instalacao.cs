@@ -305,6 +305,7 @@ namespace Kouki
             Directory.CreateDirectory(Path.Combine(raiz, "koukios", "labels"));
             Directory.CreateDirectory(Path.Combine(raiz, "roms", "nds"));
             AtalhosFn(raiz);
+            try { Ports.GerarPack(raiz, log); } catch (Exception ex) { log("Ports: capas não geradas (" + ex.Message + ")"); } // the Ports platform's covers
             log($"KoukiOS {VersaoEmbutida()} instalado ({raiz}). Já abre no próximo boot.");
         }
 
@@ -331,11 +332,37 @@ namespace Kouki
             return string.Join("\n", linhas) + "\n";
         }
 
+        static string RetroArchCfg(string raiz) => Path.Combine(raiz, ".config", "retroarch", "retroarch.cfg");
+
+        /// <summary>RetroArch's own periodic save of the game's save (.srm), autosave_interval in seconds; 0 = off (its
+        /// default), -1 = no retroarch.cfg on this card.</summary>
+        public static int AutosaveSegundos(string raiz)
+        {
+            string f = RetroArchCfg(raiz);
+            if (!File.Exists(f)) return -1;
+            foreach (var l in File.ReadAllLines(f))
+            {
+                var m = System.Text.RegularExpressions.Regex.Match(l, "^\\s*autosave_interval\\s*=\\s*\"?(\\d+)\"?");
+                if (m.Success) return int.Parse(m.Groups[1].Value);
+            }
+            return 0;
+        }
+
+        /// <summary>Saves the game's save every `minutos` minutes while it changes; 0 turns it off.</summary>
+        public static void AutosaveGravar(string raiz, int minutos)
+        {
+            string f = RetroArchCfg(raiz);
+            if (File.Exists(f)) File.WriteAllText(f, DefinirChaves(File.ReadAllText(f), new[] { ("autosave_interval", (Math.Max(0, minutos) * 60).ToString()) }), new UTF8Encoding(false));
+        }
+
         static void AtalhosFn(string raiz)
         {
             string ra = Path.Combine(raiz, ".config", "retroarch");
             foreach (var f in new[] { Path.Combine(ra, "retroarch.cfg"), Path.Combine(ra, "autoconfig", "ga36-mb-gamepad.cfg") })
                 if (File.Exists(f)) File.WriteAllText(f, DefinirChaves(File.ReadAllText(f), TeclasFn), new UTF8Encoding(false));
+            // RetroArch's periodic save stays the user's choice (Manager > Settings, off by default): only the 10 s that
+            // KoukiOS 0.2.0 turned on by itself is taken back
+            if (AutosaveSegundos(raiz) == 10) AutosaveGravar(raiz, 0);
             foreach (var n in NucleosRewind)
             {
                 string f = Path.Combine(ra, "config", n, n + ".cfg");

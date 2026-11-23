@@ -70,8 +70,9 @@ namespace Kouki
             }
         }
 
+        /// <summary>Where a box art (a name from the index) is downloaded: the index's own base (libretro, else GitHub).</summary>
         public static string UrlCapa(string sisEs, string nome) =>
-            Libretro.TryGetValue(sisEs, out var lib) ? "https://thumbnails.libretro.com/" + Uri.EscapeDataString(lib) + "/Named_Boxarts/" + Uri.EscapeDataString(nome) : null;
+            Libretro.TryGetValue(sisEs, out var lib) ? (ObterIndice(lib, s => { })?.Url ?? "https://thumbnails.libretro.com/" + Uri.EscapeDataString(lib) + "/Named_Boxarts/") + Uri.EscapeDataString(nome) : null;
 
         /// <summary>The ROM's own name from its header (GBA, DS, GB/GBC, Mega Drive, SNES); null if none.</summary>
         public static string Cabecalho(string rom)
@@ -173,7 +174,7 @@ namespace Kouki
         public static double Proporcao(string sisEs)
         {
             CarregarMidias();
-            string midia = midiaDe.TryGetValue(sisEs, out var mm) ? mm : "card:0.75";
+            string midia = midiaDe.TryGetValue(sisEs, out var mm) ? mm : "case_075";
             return midia.StartsWith("card:") && double.TryParse(midia.Substring(5), System.Globalization.NumberStyles.Float,
                        System.Globalization.CultureInfo.InvariantCulture, out var pl) ? pl : proporcoes.TryGetValue(midia, out var pp) ? pp : 0.75;
         }

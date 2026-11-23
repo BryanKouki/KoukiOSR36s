@@ -18,7 +18,7 @@
     <Reference Include="System.Net" />
     <Reference Include="Microsoft.VisualBasic" />
     <Compile Include="..\*.cs" Exclude="..\Program.cs" />
-    <Compile Include="..\..\app\Cartao.cs;..\..\app\Instalacao.cs;..\..\app\Labels.cs;..\..\app\LabelBusca.cs;..\..\app\Roms.cs;..\..\app\Saves.cs;..\..\app\DraStic.cs;..\..\app\CapasPuppy.cs;Tests.cs" />
+    <Compile Include="..\..\app\Cartao.cs;..\..\app\Instalacao.cs;..\..\app\Labels.cs;..\..\app\LabelBusca.cs;..\..\app\Roms.cs;..\..\app\Saves.cs;..\..\app\DraStic.cs;..\..\app\CapasPuppy.cs;..\..\app\Ports.cs;Tests.cs" />
     <EmbeddedResource Include="..\..\app\resources\card.zip" LogicalName="card.zip" />
     <EmbeddedResource Include="..\..\app\resources\consoles.txt" LogicalName="consoles.txt" />
     <EmbeddedResource Include="..\..\app\resources\bootlogo.bmp" LogicalName="bootlogo.bmp" />

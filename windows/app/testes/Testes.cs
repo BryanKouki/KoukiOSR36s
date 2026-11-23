@@ -277,6 +277,32 @@ static class Testes
             Ok(File.ReadAllText(Path.Combine(home, ".local", "launcher.sh")).Contains("/home/player/koukios") && !File.ReadAllText(Path.Combine(home, ".local", "launcher.sh")).Contains("\r"),
                "goodluck: launcher do KoukiOS (LF)");
             Ok(Instalacao.Estado(home).Contains("Ativo"), "goodluck: " + Instalacao.Estado(home));
+            // Ports: GAMBIT 21 comes with KoukiOS; a port zip is installed at the HOME root (nothing outside it), removed whole
+            {
+                var ps = Ports.Listar(home);
+                var g21 = ps.FirstOrDefault(p => p.Name == "GAMBIT 21");
+                bool packOk = File.Exists(Path.Combine(home, "koukios", "labels", "ports.pack"));
+                Ok(g21 != null && g21.Love && g21.Folder != null && g21.Folder.EndsWith("ports\\gambit21") && File.Exists(g21.Icon) && packOk,
+                   "ports: GAMBIT 21 installed (folder, entry, icon) and ports.pack made from the icons");
+                string zip = Path.Combine(tmp, "port_test.zip");
+                if (File.Exists(zip)) File.Delete(zip);
+                using (var z = System.IO.Compression.ZipFile.Open(zip, System.IO.Compression.ZipArchiveMode.Create))
+                {
+                    void Put(string n, string t) { using (var w = new StreamWriter(z.CreateEntry(n).Open())) w.Write(t); }
+                    Put("ports/tiny/run.sh", "#!/bin/sh\necho tiny\n");
+                    Put(".local/share/applications/tiny.puppy", "[ENTRY]\nCATEGORY=Ports\nNAME=Tiny\nICON=/home/player/.local/share/icons/gambit21.png\nCOMMAND=/home/player/ports/tiny/run.sh\n");
+                    Put("ports/../../evil.txt", "x");
+                    Put("etc/passwd", "x");
+                }
+                Ports.Instalar(home, zip, log);
+                var tiny = Ports.Listar(home).FirstOrDefault(p => p.Name == "Tiny");
+                Ok(tiny != null && File.Exists(Path.Combine(home, "ports", "tiny", "run.sh")) && !File.Exists(Path.Combine(home, "etc", "passwd")) &&
+                   !File.Exists(Path.Combine(Path.GetDirectoryName(home), "evil.txt")), "ports: a zip installs ports/ and its entry; paths outside the card and other folders are refused");
+                var bin = new System.Collections.Generic.List<string>();
+                Ports.Remover(home, tiny, f => { bin.Add(f); if (Directory.Exists(f)) Directory.Delete(f, true); else File.Delete(f); }, log);
+                Ok(Ports.Listar(home).All(p => p.Name != "Tiny") && bin.Count == 2 && File.Exists(g21.Icon),
+                   "ports: remove sends the folder and entry away, the icon another port uses stays");
+            }
             // FN as RetroArch's hotkey, on the image's own files, installed twice above: each key once, with our value
             string raCfg = File.ReadAllText(Path.Combine(home, ".config", "retroarch", "retroarch.cfg"));
             string auto = File.ReadAllText(Path.Combine(home, ".config", "retroarch", "autoconfig", "ga36-mb-gamepad.cfg"));
@@ -285,6 +311,17 @@ static class Testes
                                              auto.Contains($"{kv.Item1} = \"{kv.Item2}\"") && count(auto, kv.Item1) == 1) &&
                auto.Contains("input_device = \"GA36-MB Gamepad\"") && raCfg.Length > 20000,
                "goodluck: FN (10) is RetroArch's hotkey in retroarch.cfg and the gamepad autoconfig, each key once, the rest kept");
+            // RetroArch's periodic save: off after installing; the 10 s of 0.2.0 taken back; the user's own choice kept
+            bool off = Instalacao.AutosaveSegundos(home) == 0;
+            Instalacao.AutosaveGravar(home, 0); File.WriteAllText(Path.Combine(home, ".config", "retroarch", "retroarch.cfg"),
+                Instalacao.DefinirChaves(File.ReadAllText(Path.Combine(home, ".config", "retroarch", "retroarch.cfg")), new[] { ("autosave_interval", "10") }));
+            Instalacao.Instalar(home, log);
+            bool undone = Instalacao.AutosaveSegundos(home) == 0;
+            Instalacao.AutosaveGravar(home, 45);
+            Instalacao.Instalar(home, log);
+            string ra2 = File.ReadAllText(Path.Combine(home, ".config", "retroarch", "retroarch.cfg"));
+            Ok(off && undone && Instalacao.AutosaveSegundos(home) == 2700 && count(ra2, "autosave_interval") == 1,
+               "RetroArch autosave: off after installing, 0.2.0's 10 s undone, the Manager's 45 min kept by a reinstall");
             string psx = Path.Combine(home, ".config", "retroarch", "config", "PCSX-ReARMed", "PCSX-ReARMed.cfg");
             Ok(Instalacao.NucleosRewind.All(n => File.ReadAllText(Path.Combine(home, ".config", "retroarch", "config", n, n + ".cfg")) == "rewind_enable = \"true\"\n") &&
                (!File.Exists(psx) || !File.ReadAllText(psx).Contains("rewind")),
