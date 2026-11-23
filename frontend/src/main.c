@@ -123,7 +123,13 @@ static Media medias[] = {
     {"master_cart", {0.028f, 0.319f, -0.042f}, {-16.0f, 22.3f, 0}, 0.85f, 0, 0, 0, 0, 0, 0, {0}, {0}, 0, 0, 0, 0, 0},
     {"ps1_cd", {0, 0.15f, 0}, {-13.4f, 21.0f, 0.2f}, 0.68f, 0, 0, 0, 0, 0, 0, {0}, {0}, 0, 0, 0, 0, 0},
     {"dreamcast_gd", {0, 0.15f, 0}, {-13.4f, 21.0f, 0.2f}, 0.68f, 0, 0, 0, 0, 0, 0, {0}, {0}, 0, 0, 0, 0, 0},
-    {"nds_card", {0.028f, 0.243f, -0.015f}, {-12.1f, 18.5f, 0}, 0.85f, 0, 0, 0, 0, 0, 0, {0}, {0}, 0, 0, 0, 0, 0}, /* switch_card pose */
+    {"nds_card", {0.028f, 0.243f, -0.015f}, {-12.1f, 18.5f, 0}, 1.1f, 0, 0, 0, 0, 0, 0, {0}, {0}, 0, 0, 0, 0, 0}, /* switch_card pose, larger: the DS card is small next to the cartridges */
+    /* KoukiOS's own 3D game case for consoles without a model (tools/gen_case.py), one per cover proportion */
+    {"case_058", {0.028f, 0.243f, -0.015f}, {-12.1f, 18.5f, 0}, 0.85f, 0, 0, 0, 0, 0, 0, {0}, {0}, 0, 0, 0, 0, 0},
+    {"case_072", {0.028f, 0.243f, -0.015f}, {-12.1f, 18.5f, 0}, 0.85f, 0, 0, 0, 0, 0, 0, {0}, {0}, 0, 0, 0, 0, 0},
+    {"case_075", {0.028f, 0.243f, -0.015f}, {-12.1f, 18.5f, 0}, 0.85f, 0, 0, 0, 0, 0, 0, {0}, {0}, 0, 0, 0, 0, 0},
+    {"case_100", {0.028f, 0.243f, -0.015f}, {-12.1f, 18.5f, 0}, 0.85f, 0, 0, 0, 0, 0, 0, {0}, {0}, 0, 0, 0, 0, 0},
+    {"case_112", {0.028f, 0.243f, -0.015f}, {-12.1f, 18.5f, 0}, 0.78f, 0, 0, 0, 0, 0, 0, {0}, {0}, 0, 0, 0, 0, 0}, /* DS: its box art, close to it */
 };
 #define NMEDIA ((int)(sizeof medias / sizeof medias[0]))
 
@@ -552,9 +558,39 @@ static int write_launch_script(const char *path, const char *cmd, int g, const c
      * script whenever the log was on (every game returned to the carousel at once) */
     fprintf(f, cfg.log ? "#!/bin/sh\nL='%s/game.log'\n( : >>\"$L\" ) 2>/dev/null && exec >>\"$L\" 2>&1\n"
                        : "#!/bin/sh\nL='%s/game.log'\nexec >/dev/null 2>&1\n", dir);
-    fprintf(f, "echo \"=== $(date)\"\ncat <<'KOUKI_END'\n%s\nKOUKI_END\n%sT0=$(date +%%s)\n%s%s\nrc=$?\n"
-               "echo \"exited: $rc after $(( $(date +%%s) - T0 )) s\"\n",
+    /* SELECT+START = appd's stop-application: SIGTERM to every process of the game at once, and SIGKILL to what is left
+     * as soon as this script (the main process) ends. The emulator saves while it exits (RetroArch writes the .srm
+     * then), so this script must outlive it: a trapped signal is only run once the foreground game has exited, so the
+     * shell just keeps waiting (the signal is not passed on: a second SIGTERM makes RetroArch exit without saving).
+     * The game runs in the FOREGROUND, as before 0.2.0: run in the background, RetroArch stayed on the console screen
+     * without its picture on the device. A handled trap, not an ignored one, so the emulator still gets the default
+     * SIGTERM. A port's own script (run.sh) dies at once while its game (a LOVE runtime...) is still saving: for a
+     * port only, after a stop, the other processes of the game's cgroup are waited for too, 5 s at most (appd kills
+     * what is left), not this script's own parents (su, sh -c), which only wait for it; what is left is logged by
+     * name. An emulator is this script's own game process, so there is nothing else to wait for: on the device that
+     * wait kept a RetroArch game on the console screen ~30 s after it had saved. No sync at the end: it would hold
+     * the carousel back while the card is written; the kernel writes the save within seconds anyway, and powering off
+     * from the menu syncs. KOUKI_CGPROCS: that list, for the PC tests */
+    int port = strstr(cmd, "koukios/port.sh") != NULL;
+    fprintf(f, "echo \"=== $(date)\"\ncat <<'KOUKI_END'\n%s\nKOUKI_END\n%sT0=$(date +%%s)\n"
+               "trap 'STOP=1' TERM HUP INT\n%s%s\nrc=$?\n"
+               "if [ -n \"$STOP\" ]; then\n"
+               "    echo \"stop: SELECT+START, the game saved and closed at $(date +%%T)\"\n",
             cmd, cfg.log ? diag : "", ra ? "retroarch --verbose " : "", ra ? cmd + 10 : cmd);
+    if (port)
+        fprintf(f, "    A=\" $$ \"; a=$PPID\n"
+                   "    while [ \"${a:-1}\" -gt 1 ] && [ ${#A} -lt 200 ]; do A=\"$A$a \"; a=$(sed -n 's/^PPid:[[:space:]]*//p' /proc/$a/status 2>/dev/null); done\n"
+                   "    C=${KOUKI_CGPROCS:-/sys/fs/cgroup$(sed -n 's/^0:://p' /proc/self/cgroup 2>/dev/null)/cgroup.procs}\n"
+                   "    i=0\n"
+                   "    while [ $i -lt 25 ]; do\n"
+                   "        left=\n"
+                   "        while read -r q; do case \"$A\" in *\" $q \"*) ;; *) kill -0 \"$q\" 2>/dev/null && left=\"$left $q\" ;; esac; done 2>/dev/null <\"$C\"\n"
+                   "        [ -z \"$left\" ] && break\n"
+                   "        sleep 0.2; i=$((i + 1))\n"
+                   "    done\n"
+                   "    for q in $left; do echo \"stop: still running after 5 s: $q $(cat /proc/$q/comm 2>/dev/null)\"; done\n");
+    fprintf(f, "fi\n"
+               "echo \"exited: $rc after $(( $(date +%%s) - T0 )) s, at $(date +%%T)\"\n");
     fclose(f);
     return 0;
 }

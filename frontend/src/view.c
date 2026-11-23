@@ -57,7 +57,7 @@ void view_init(const char *data_dir)
         System *s = &systems[sys_favorites];
         memset(s, 0, sizeof *s);
         strcpy(s->name, "favorites");
-        strcpy(s->media, "card:0.75");
+        strcpy(s->media, "case_075");
         s->first = ngames;
     }
     norder = 0;

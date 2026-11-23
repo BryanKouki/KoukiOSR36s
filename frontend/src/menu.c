@@ -225,6 +225,7 @@ void tz_apply(void)
 enum { MOD_NONE, MOD_MATERIAL, MOD_PALETTE, MOD_RENDER, MOD_PATTERN, MOD_GRAD, MOD_AA, MOD_SAVE, MOD_TRASH, MOD_CONFIRM, MOD_LOG, MOD_LANG, MOD_SORT, MOD_FPS,
        MOD_START, MOD_DSEMU, MOD_TZ, MOD_CLOCK };
 enum { IT_LIST, IT_TOGGLE, IT_SLIDER, IT_SYSTEM, IT_SAVE, IT_BUTTON, IT_HIDDEN, IT_TRACK, IT_INFO, IT_STAT };
+enum { BTN_BACKUP, BTN_POWER_MENU }; /* what an IT_BUTTON does (its idx) */
 typedef struct {
     int kind, icon, modal, idx;
     const char *label;
@@ -394,6 +395,8 @@ static int build_items(void)
         it = new_item(&n, IT_LIST, ICO_INFO, T("settings.timezone"));
         snprintf(it->value, sizeof it->value, "%s", TZ_NAMES[cfg.tz]);
         it->modal = MOD_TZ;
+        it = new_item(&n, IT_BUTTON, ICO_POWER, T("settings.power")); /* the power button's menu, from here too */
+        it->idx = BTN_POWER_MENU;
         if (lib_goodluck) { /* how to come back, and the recovery that always works */
             new_item(&n, IT_INFO, -1, T("system.start_hint1"));
             new_item(&n, IT_INFO, -1, T("system.start_hint2"));
@@ -672,7 +675,10 @@ void menu_button(int bt)
                 if (!cfg.hidden[it->idx] && visible_count() <= 1) snd_play(SND_ERROR); /* there is always one left */
                 else { cfg.hidden[it->idx] ^= 1; snd_play(SND_CONFIRM); }
                 break;
-            case IT_BUTTON: snd_play(saves_backup(-1) ? SND_ERROR : SND_CONFIRM); break;
+            case IT_BUTTON:
+                if (it->idx == BTN_POWER_MENU) { menu_open(SCREEN_POWER, -1); return; }
+                snd_play(saves_backup(-1) ? SND_ERROR : SND_CONFIRM);
+                break;
             case IT_SAVE:
                 modal_idx = it->idx;
                 open_modal(saves[it->idx].batch[0] ? MOD_TRASH : MOD_SAVE, saves[it->idx].batch[0] ? 1 : 2, 0);
@@ -819,7 +825,7 @@ static void draw_item(const Item *it, float x, float y, float w, float a, int fo
     case IT_BUTTON:
         ui_box(x, y, w, h, 6, ca(PAL->accent, a));
         ui_icon(x + 10, y + 10, it->icon, ca(0xFFFFFF, a));
-        snprintf(txt, sizeof txt, "%s (%s)", it->label, it->value);
+        snprintf(txt, sizeof txt, it->value[0] ? "%s (%s)" : "%s", it->label, it->value);
         ui_text(x + 36, y + 8, txt, ca(0xFFFFFF, a));
         break;
     case IT_SAVE: {
@@ -842,7 +848,7 @@ static void draw_item(const Item *it, float x, float y, float w, float a, int fo
 static void draw_about(float x, float y, float a)
 {
     static const char *const L[] = {
-        "KoukiOS 0.2.0", "", "about.1", "about.2", "", "about.author", "", "about.licenses",
+        "KoukiOS 0.2.1", "", "about.1", "about.2", "", "about.author", "", "about.licenses",
     };
     PanelColors c = panel_colors();
     for (int i = 0; i < (int)(sizeof L / sizeof L[0]); i++) ui_text(x + 4, y + 8 + (float)i * 26, T(L[i]), ca(c.text, a));

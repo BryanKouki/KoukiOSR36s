@@ -89,7 +89,7 @@ static void load_medias(const char *data_dir)
     char fpath[512], l[128];
     snprintf(fpath, sizeof fpath, "%s/assets/systems.txt", data_dir);
     FILE *f = fopen(fpath, "r");
-    for (int i = 0; i < nsystems; i++) strcpy(systems[i].media, "card:0.75"); /* no 3D model: cover in a rounded rectangle */
+    for (int i = 0; i < nsystems; i++) strcpy(systems[i].media, "case_075"); /* no model of its own: our 3D game case, 3:4 cover */
     while (f && fgets(l, sizeof l, f)) {
         char s[32], m[24];
         if (l[0] == '#' || sscanf(l, "%31s %23s", s, m) != 2) continue;
@@ -142,6 +142,23 @@ static void add_entry(const char *devdir, int si, const char *name, const char *
     j->fname = stash(fpath, strlen(fpath));
     j->sys_id = (uint16_t)si;
     if (j->name && j->fname) ngames++;
+}
+
+/* Ports: a Puppy entry file (.local/share/applications/<x>.puppy) is a port when CATEGORY=Ports; its NAME is the
+ * game's name. 1 = a port (name in out) */
+static int port_name(const char *dir, const char *file, char *out, int size)
+{
+    char fpath[700], l[300];
+    int port = 0;
+    snprintf(fpath, sizeof fpath, "%s/%s", dir, file);
+    FILE *f = fopen(fpath, "r");
+    while (f && fgets(l, sizeof l, f)) {
+        l[strcspn(l, "\r\n")] = 0;
+        if (!SDL_strncasecmp(l, "CATEGORY=", 9)) port = !SDL_strcasecmp(l + 9, "Ports");
+        else if (!strncmp(l, "NAME=", 5) && l[5]) snprintf(out, size, "%s", l + 5);
+    }
+    if (f) fclose(f);
+    return port;
 }
 
 /* games of one folder of system s (device path devdir), appended to games[] */
@@ -226,6 +243,7 @@ static void read_dir(System *s, int si, const char *devdir)
         snprintf(txt, sizeof txt, "%s", name);
         char *point = strrchr(txt, '.');
         if (point) *point = 0;
+        if (!strcmp(s->name, "ports") && !port_name(dir, name, txt, sizeof txt)) continue;
         add_entry(devdir, si, txt, name, lib_hash(name));
     }
 }
@@ -374,6 +392,17 @@ int lib_load(const char *root, const char *data_dir)
         conf[0] = 0;
         load_puppy("/usr/share/puppy/apps.puppy");
         load_puppy("/home/player/apps.puppy");
+        /* Ports: Puppy's own CATEGORY=Ports entries, a platform of their own (kept out of apps.puppy, which Puppy
+         * reads too and already shows them); koukios/port.sh runs the entry's COMMAND */
+        if (nsystems < MAX_SYSTEMS) {
+            System *s = &systems[nsystems++];
+            memset(s, 0, sizeof *s);
+            snprintf(s->name, sizeof s->name, "ports");
+            snprintf(s->title, sizeof s->title, "Ports");
+            snprintf(s->dir, sizeof s->dir, "/home/player/.local/share/applications");
+            snprintf(s->ext, sizeof s->ext, " .puppy");
+            snprintf(s->command, sizeof s->command, "sh /home/player/koukios/port.sh %%s");
+        }
         goto medias;
     }
     resolve("/storage/.config/emuelec/configs/emuelec.conf", fpath, sizeof fpath);

@@ -46,6 +46,7 @@
  "settings.stick_sensitivity": "Analog stick sensitivity",
  "settings.stick_deadzone": "Analog stick dead zone",
  "settings.backup_all": "Back up all",
+ "settings.power": "Power off or restart",
  "save.move_to_trash": "Move to trash",
  "save.backup": "Back up",
  "save.restore": "Restore",

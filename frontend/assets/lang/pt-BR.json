@@ -46,6 +46,7 @@
  "settings.stick_sensitivity": "Sensibilidade dos analógicos",
  "settings.stick_deadzone": "Zona morta dos analógicos",
  "settings.backup_all": "Fazer backup de todos",
+ "settings.power": "Desligar ou reiniciar",
  "save.move_to_trash": "Mover para a lixeira",
  "save.backup": "Fazer backup",
  "save.restore": "Restaurar",

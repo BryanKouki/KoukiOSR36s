@@ -10,6 +10,11 @@ Se algo cair, traga `koukios\game.log` e `koukios\koukios.log` (partição KOUKI
 | # | Teste | Deve acontecer |
 |---|-------|----------------|
 | 1 | Mario Kart DS (150cc → copa), New Super Mario Bros., Pokémon HeartGold, ~5 min cada | Não cai. SELECT+X abre o menu do DSperate (ligue o FPS dele e anote), SELECT+START volta, R2 troca layout (primeiro as 13 visões do Advanced Drastic, sem contorno, depois as do DSperate), L2 troca as telas |
+| 1a | Pokémon (GBA): salvar no jogo, esperar 15 s, sair com **SELECT+START**, abrir de novo; repetir com um jogo de DS | O save novo está lá. `game.log` tem a linha `exited:` depois do jogo (antes, ela faltava) |
+| 1f | Aparelho desligado: ligar o carregador | Mostra a bateria do U-Boot e desliga de novo sozinho (continua carregando). `koukios.log`: linha `boot: ... androidboot.mode=charger`. Ligar pelo botão com o carregador ligado: abre normal |
+| 1g | Y → Sistema → **Desligar ou reiniciar** | Abre o mesmo menu do botão de energia |
+| 1h | Plataforma **Ports** no carrossel; abrir o GAMBIT 21 (com outro port LÖVE em `ports/`, ex.: Balatro/runuts) | O ícone como capa; o jogo abre; SELECT+START volta e o save dele fica |
+| 1i | Manager → Ajustes → KoukiOS: marcar "salvar o save do jogo também a cada" 30 min; trocar para 5; desmarcar | `retroarch.cfg` do cartão: `autosave_interval = "1800"`, depois `"300"`, depois `"0"` |
 | 1c | FN num jogo do RetroArch (ex.: NES) e num de DS | FN+START sai, FN+X abre o menu do emulador, FN+R1 salva e FN+L1 carrega o estado, FN+R2 acelera segurando, FN+L2 volta no tempo (NES/GB/Mega Drive). SELECT sozinho é só SELECT |
 | 1d | Manager → Capas → Capas para: **Puppy**, Baixar: **Label** → Buscar todas; trocar para **Caixa** → Buscar todas; abrir o Puppy | Label do cartucho em `roms\<sistema>\icons`, 192x128, depois a caixa; as capas escolhidas à mão não mudam; o Puppy mostra as capas |
 | 1e | Manager → Instalação → **Atualizar o sistema do cartão**, depois ligar o aparelho | O gato do KoukiOS (orelhas arredondadas) na tela de abertura; `koukios\original\bootlogo.bmp` guardou a imagem anterior |

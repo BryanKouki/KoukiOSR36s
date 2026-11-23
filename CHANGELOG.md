@@ -1,9 +1,81 @@
 # Changelog
 
+## v0.2.1 — 2026-11-23
+
+### Changed
+
+- **RetroArch's periodic save is off again by default.** 0.2.0 turned it on by itself (the game's save written every
+  10 s); now it is your choice in **Manager > Settings > KoukiOS: "RetroArch: also save the game's save every N
+  minutes"**, 30 when you tick it, any number of minutes you type. Off, the save is written when the game is closed
+  (SELECT+START keeps it since 0.2.0). Updating a card from 0.2.0 takes back that 10 s; a value you chose is kept.
+
+### Fixed
+
+- **Games stuck on the console screen (the cat in text) on opening**, back to the carousel only with SELECT+START:
+  0.2.0 started the emulator in the background of the launch script (to wait for its save), and on the device
+  RetroArch then never showed its picture. The game runs in the foreground again, as before 0.2.0; the script still
+  waits for its save when SELECT+START is pressed (the shell runs its handler only after the game has exited).
+- **SELECT+START now goes back to the carousel as soon as the game has saved.** Since 0.2.0 the launch script waits for
+  the emulator to write its save, but it then also waited for every other process of the game (meant for ports): on
+  the device about 30 s more on that console screen with the cat in text, while pressing SELECT+START again did
+  nothing. Now only a port gets that wait (5 s at most, what is left logged by name); an emulator's game ends as soon
+  as it has saved, and the carousel is no longer held back by a `sync`. `koukios/game.log` notes each stop
+  (`stop: SELECT+START, ...`). Checked on the PC for RetroArch, DSperate safe and fast, DraStic, desmume2015 and a
+  LÖVE port: back about 1 s after the save.
+- **GAMBIT 21 runs on its own:** it now comes with its LÖVE 11.5 runtime (`love-11.5` and `lib/`, armhf, taken from
+  the GA36-MB Balatro port's build of Debian packages, licenses and sources in `lib/licenses`), instead of needing
+  another LÖVE port in `ports/`.
+
+### Notes
+
+- Update with **Installation > Update KoukiOS**. Everything else is as in 0.2.0.
+
 ## v0.2.0 — 2026-11-19
+
+### Fixed: saves lost when quitting with SELECT+START (full KoukiOS)
+
+A game saved in-game and then quit with **SELECT+START** came back with the old save (a user lost 1 h 40 min of
+Pokémon Emerald). SELECT+START is goodluckOS's stop: it sends every process of the game the signal to quit, and kills
+what is left as soon as the game's main process ends. With KoukiOS that main process was the launch script, which
+ended at once, so the emulator was killed while it was still writing the save (RetroArch writes the `.srm` while it
+quits). Now the launch script and `ds.sh` wait for the emulator to finish saving and exit. Checked on the PC for every
+way a game runs: RetroArch (GBA, SNES, PSP... ), DSperate safe and fast, DraStic and the desmume2015 fallback.
+
+- RetroArch also writes the game's save every 10 s while it changes (`autosave_interval`), so a power-off, an empty
+  battery or a crash loses at most those seconds. Applied by **Installation > Update KoukiOS**. (Off again in 0.2.1:
+  a choice in the Manager.)
+- Ports too: a port's own script dies at once on SELECT+START while its game (a LÖVE runtime...) is still saving; after
+  a stop, the launch script waits for every process of the game, 15 s at most.
+
+### Fixed
+
+- **Powered on by itself when the charger was plugged in** (full KoukiOS). The board's U-Boot (the factory one, also on
+  goodluckOS) starts the system in "charge mode" (`androidboot.mode=charger`) for a system that would then only
+  charge; goodluckOS ignored it. KoukiOS now powers off again at once (it keeps charging while off); the power key
+  starts it as usual. The boot line is logged in `koukios/koukios.log`; an empty `koukios/charge_boot` file keeps the
+  old behaviour.
+- **Boot screen still the R36S picture with "KoukiOS cat" ticked:** writing now says in the log whether the cat went in
+  (and why not, when the image has no boot picture of the expected size), and **Installation > Update the card's
+  system** also puts the cat on an "Original + KoukiOS" card already written (on those it changes only that).
+- Manager, covers: thumbnails.libretro.com answers 404 for every box art at times (seen 2026-11-23); the box list and
+  images then come from the same libretro-thumbnails repositories on GitHub (list cached 7 days on the PC).
 
 ### New
 
+- **Ports:** a **Ports** platform in the carousel (full KoukiOS) with Puppy's ports (`.local/share/applications`,
+  `CATEGORY=Ports`), each with its own icon as the cover; and a **Ports** tab in the Manager: add a port by dropping its
+  `.zip` (only `ports/` and its menu entry and icon are taken, nothing outside the card), remove one (Recycle Bin).
+  **GAMBIT 21** (pocket blackjack) comes with KoukiOS; it is a LÖVE game and borrows the LÖVE runtime of another LÖVE
+  port in `ports/` (goodluckOS has none of its own): without one, the Ports tab says so.
+- **Settings > System > Power off or restart:** the power button's menu, from the Settings too.
+- **A 3D game case for consoles without a model of their own** (PSP, Game Gear, SG-1000, Ports...): a rounded case
+  with thickness, the cover set into its front, turning like the cartridges. It replaces the flat card with the cut
+  corner (`tools/gen_case.py`).
+- **DS: a case close around its box art** (a small border, the whole art showing, as large as the cartridges) instead
+  of the small cartridge with a thick frame.
+- **KoukiOS Preview** (`frontend/tools/make_preview.py`): the carousel on Windows over a sample KoukiOS complete card
+  (sample games of 11 consoles with their covers, GAMBIT 21), to look at KoukiOS without the handheld. Built on your
+  PC; it is not in the release because the covers are third-party art.
 - **FN is the hotkey in games** (full KoukiOS), in RetroArch and in DSperate: **FN+START** quits, **FN+X** opens the
   emulator's menu, **FN+R1** / **FN+L1** save / load the state, **FN+R2** fast forward (held), **FN+L2** rewind (NES,
   Game Boy and Mega Drive: on the A33 it is too heavy for the others). SELECT is the game's SELECT again. The system's

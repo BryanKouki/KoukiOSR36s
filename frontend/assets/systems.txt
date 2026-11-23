@@ -1,13 +1,14 @@
 # sistema do es_systems.cfg -> mídia (assets/meshes/<mídia>.mesh); lido pelo frontend e por tools/pack_labels.py
 # Base: data/platforms/profiles.json do Cartouche, adaptado aos nomes do EmuELEC.
-# card:<largura/altura> = sem modelo 3D: a capa num retângulo de cantos arredondados (padrão sem linha: card:0.75).
+# case_<NNN> = sem modelo próprio: a caixa 3D do KoukiOS (tools/gen_case.py), capa com largura/altura NNN/100
+# (padrão sem linha: case_075). card:<largura/altura> ainda funciona: o cartão plano antigo.
 gb gb_cart
 gbh gb_cart
 gbc gb_cart
 gbch gb_cart
 gba gba_cart
 gbah gba_cart
-nds nds_card
+nds case_112
 nes nes_cart
 nesh nes_cart
 famicom famicom_cart
@@ -24,14 +25,14 @@ genesis genesis_cart
 genh genesis_cart
 sega32x genesis_cart
 mastersystem master_cart
-sg-1000 card:0.75
-gamegear card:0.72
-ggh card:0.72
-gg card:0.72
+sg-1000 case_075
+gamegear case_072
+ggh case_072
+gg case_072
 sms master_cart
 psx ps1_cd
-psp card:0.58
-pspminis card:0.58
+psp case_058
+pspminis case_058
 segacd ps1_cd
 saturn ps1_cd
 pcenginecd ps1_cd
@@ -41,8 +42,10 @@ neocd ps1_cd
 pcfx ps1_cd
 phillips-cdi ps1_cd
 dreamcast dreamcast_gd
-naomi card:0.75
-atomiswave card:0.75
+naomi case_075
+atomiswave case_075
 # sem mídia física: não aparecem
 imageviewer -
 mplayer -
+# Ports (Puppy's CATEGORY=Ports entries): their icon, square
+ports case_100
