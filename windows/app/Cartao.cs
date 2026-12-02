@@ -337,6 +337,9 @@ namespace Kouki
                     byte[] h = r.ReadBytes(32), novo = r.ReadBytes(tam), atual = LerAlinhado(d, ofs, tam);
                     if (atual.SequenceEqual(novo)) ja++;
                     else if (sha.ComputeHash(atual).SequenceEqual(h)) aplicar.Add((ofs, novo));
+                    // an earlier KoukiOS version of a file the patch rewrites (os-release carries the version; S90backlight
+                    // changed in 0.2.2); goodluckOS's own files never name KoukiOS
+                    else if (Encoding.ASCII.GetString(atual) is string t && (t.Contains("KoukiOS") || t.Contains("/home/player/koukios"))) aplicar.Add((ofs, novo));
                     else throw new InvalidDataException("Este cartão não é o goodluckOS Rhododendron gravado pelo KoukiOS Studio " +
                                                         "(o trecho em " + ofs + " não confere). Nada foi alterado.");
                 }
@@ -350,7 +353,7 @@ namespace Kouki
             var aplicar = ConferirMarca(d, out int ja);
             if (aplicar.Count == 0) { log($"Sistema do cartão já atualizado ({ja} trechos)."); return; }
             foreach (var (ofs, novo) in aplicar) GravarAlinhado(d, ofs, novo, 0, novo.Length);
-            log($"Sistema do cartão atualizado: {aplicar.Count} trechos novos, {ja} já estavam (teclas de volume e relógio).");
+            log($"Sistema do cartão atualizado: {aplicar.Count} trechos novos, {ja} já estavam (teclas de volume, relógio, botão de ligar, carregador).");
         }
 
         static byte[] LerAlinhado(Stream d, long ofs, int tam)

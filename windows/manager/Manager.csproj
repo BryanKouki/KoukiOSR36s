@@ -11,7 +11,7 @@
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <Version>0.2.1</Version>
+    <Version>0.2.2</Version>
     <Product>KoukiOS Manager</Product>
     <DebugType>none</DebugType>
     <Deterministic>true</Deterministic>

@@ -100,9 +100,9 @@ namespace Kouki.Manager
             {
                 string letter = Card.Root.Substring(0, 2);
                 if (!Dlg.Confirm(this, L.S("Update the card's system", "Atualizar o sistema do cartão", "Actualizar el sistema"),
-                        L.S("Changes only the system files KoukiOS needs (volume keys, clock) and puts the KoukiOS cat on the boot screen, checking each one first. Nothing is erased (the original boot picture is kept in koukios\\original). Windows will ask for administrator.",
-                            "Troca só os arquivos do sistema que o KoukiOS precisa (teclas de volume, relógio) e coloca o gato do KoukiOS na tela de abertura, conferindo cada um antes. Nada é apagado (a imagem de abertura original fica em koukios\\original). O Windows vai pedir administrador.",
-                            "Cambia solo los archivos del sistema que KoukiOS necesita (teclas de volumen, reloj) y pone el gato de KoukiOS en la pantalla de inicio, comprobando cada uno. No se borra nada (la imagen de inicio original queda en koukios\\original). Windows pedirá administrador."),
+                        L.S("Changes only the system files KoukiOS needs (volume keys, clock, power key, charger) and puts the KoukiOS cat on the boot screen, checking each one first. Nothing is erased (the original boot picture is kept in koukios\\original). Windows will ask for administrator.",
+                            "Troca só os arquivos do sistema que o KoukiOS precisa (teclas de volume, relógio, botão de ligar, carregador) e coloca o gato do KoukiOS na tela de abertura, conferindo cada um antes. Nada é apagado (a imagem de abertura original fica em koukios\\original). O Windows vai pedir administrador.",
+                            "Cambia solo los archivos del sistema que KoukiOS necesita (teclas de volumen, reloj, botón de encendido, cargador) y pone el gato de KoukiOS en la pantalla de inicio, comprobando cada uno. No se borra nada (la imagen de inicio original queda en koukios\\original). Windows pedirá administrador."),
                         L.S("Update", "Atualizar", "Actualizar"))) return;
                 await Jobs.Run(L.S("Update the card's system", "Atualizar o sistema do cartão", "Actualizar el sistema"), tk => Helper.RunElevated("--system " + letter, tk));
             };

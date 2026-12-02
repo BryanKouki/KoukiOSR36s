@@ -118,7 +118,27 @@ static class Testes
             var linhas = new System.Collections.Generic.List<string>();
             using (var s = new FileStream(copia, FileMode.Open, FileAccess.ReadWrite)) Cartao.AplicarMarca(s, linhas.Add);
             using (var s = new FileStream(copia, FileMode.Open, FileAccess.ReadWrite)) Cartao.AplicarMarca(s, linhas.Add);
-            Ok(linhas.Count == 2 && linhas[0].Contains("13 trechos novos") && linhas[1].Contains("já atualizado (13"), "sistema do cartão: aplica 13 trechos, 2ª vez nada: " + string.Join(" / ", linhas));
+            Ok(linhas.Count == 2 && linhas[0].Contains("14 trechos novos") && linhas[1].Contains("já atualizado (14"), "sistema do cartão: aplica 14 trechos, 2ª vez nada: " + string.Join(" / ", linhas));
+            // a card with an earlier KoukiOS version of S90backlight (plain poweroff): only that chunk is rewritten
+            using (var r = new BinaryReader(Instalacao.Recurso("brand.bin")))
+            {
+                r.ReadBytes(8);
+                uint k = r.ReadUInt32();
+                for (uint i = 0; i < k; i++)
+                {
+                    long ofs = (long)r.ReadUInt64(); int tam = (int)r.ReadUInt32(); r.ReadBytes(32);
+                    string txt = System.Text.Encoding.ASCII.GetString(r.ReadBytes(tam));
+                    int at = txt.IndexOf("poweroff -f;"), v = txt.IndexOf("VERSION=\"");
+                    using (var s = new FileStream(copia, FileMode.Open, FileAccess.ReadWrite))
+                    {
+                        if (at >= 0) { s.Seek(ofs + at, SeekOrigin.Begin); s.Write(System.Text.Encoding.ASCII.GetBytes("poweroff;   "), 0, 12); }
+                        if (v >= 0) { s.Seek(ofs + v + 9, SeekOrigin.Begin); s.WriteByte((byte)'9'); } // os-release of another version
+                    }
+                }
+            }
+            linhas.Clear();
+            using (var s = new FileStream(copia, FileMode.Open, FileAccess.ReadWrite)) Cartao.AplicarMarca(s, linhas.Add);
+            Ok(linhas.Count == 1 && linhas[0].Contains("2 trechos novos, 12 já"), "sistema do cartão: S90backlight e os-release de uma versão anterior do KoukiOS são trocados: " + string.Join(" / ", linhas));
             bool recusou = false;
             try { using (var s = new FileStream(img, FileMode.Open, FileAccess.Read)) Cartao.ConferirMarca(s, out _); }
             catch (InvalidDataException) { recusou = true; }
@@ -234,7 +254,7 @@ static class Testes
                 Cartao.AplicarGato(disco, copia, log);
                 Ok(File.ReadAllText(copia) == "older copy" && disco.ToArray().SequenceEqual(depois), "goodluck: cat already there: nothing written again");
             }
-            Ok(gp.Marca != null && gp.Marca.Count == 13, "goodluck: marca KoukiOS confere com a imagem: " + (gp.MarcaMotivo ?? gp.Marca.Count + " trechos"));
+            Ok(gp.Marca != null && gp.Marca.Count == 14, "goodluck: marca KoukiOS confere com a imagem: " + (gp.MarcaMotivo ?? gp.Marca.Count + " trechos"));
             // sobreposição em blocos de 4 KB (cortando os trechos), como na gravação: só os trechos mudam
             if (gp.Marca != null)
             {
