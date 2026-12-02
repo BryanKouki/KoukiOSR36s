@@ -17,20 +17,16 @@ TZ=$(sed -n 's/^tz \(.*\)/\1/p' "$K/config.txt" 2>/dev/null)
 
 if [ ! -f "$RUN/kouki_booted" ]; then # once per power-on
     : >"$RUN/kouki_booted"
-    # power-on by plugging the charger: the board's U-Boot (the factory one, also on goodluckOS) shows its battery
-    # picture and starts the kernel with androidboot.mode=charger, for a system that would then only charge.
-    # goodluckOS ignores it and started everything; KoukiOS powers off again (the battery keeps charging while off).
-    # The power key starts it as usual. koukios/charge_boot (an empty file) keeps the old behaviour
-    CMDLINE=$(cat "${KOUKI_CMDLINE:-/proc/cmdline}" 2>/dev/null)
-    echo "=== $(date) boot: $CMDLINE" >>"$MSG"
-    case " $CMDLINE " in *" androidboot.mode=charger "*)
-        if [ ! -f "$K/charge_boot" ]; then
-            echo "launcher: powered on by the charger: powering off again (it keeps charging)" >>"$MSG"
-            sync
-            ${KOUKI_POWEROFF:-doas /sbin/poweroff}
-            exit 0
-        fi ;;
-    esac
+    # a power-on by plugging the charger is turned off again by the KoukiOS patch of /etc/init.d/S90backlight, as
+    # root before this; it writes the AXP's register 00h (bit 0: powered on by the charger) to koukios/boot_source
+    # koukios/boot.txt, rewritten at every power-on whatever the log level: is the check there, what it read
+    {
+        echo "boot $(date): $(cat /proc/cmdline 2>/dev/null)"
+        echo "charger check in the system: $(grep -c "^K=/home/player/koukios" /etc/init.d/S90backlight 2>/dev/null)"
+        echo "power-on source (AXP 00h, bit 0 = charger): $(cat "$K/boot_source" 2>/dev/null)"
+        for p in /sys/class/power_supply/*; do echo "$p online=$(cat "$p/online" 2>/dev/null) status=$(cat "$p/status" 2>/dev/null)"; done
+    } >"$K/boot.txt" 2>/dev/null
+    cat "$K/boot.txt" >>"$MSG" 2>/dev/null
     sh "$K/v.sh" restore 2>/dev/null # our volume (50% after install) over the system's asound.state
     # clock: no battery-backed clock is read at boot, so it starts in 1970. The time saved at the last power-off
     # (or set in Settings) comes back if it is later (fake-hwclock); doas date is allowed by the KoukiOS patch

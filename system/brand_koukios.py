@@ -124,6 +124,33 @@ def same_size(new, old):
     return new
 
 
+# /etc/init.d/S90backlight (root, at boot, before appd starts the launcher), rewritten in the same 601 bytes: the
+# brightness exactly as goodluckOS does it, plus the charger check. Plugging the charger into the powered-off handheld
+# makes the AXP223 start the board, and goodluckOS then started everything. The AXP's register 00h (regmap debugfs)
+# says why: bit 0 = the power-on came from ACIN/VBUS, bits 7/5 = ACIN/VBUS present (c5 read on the device after a
+# charger power-on). Both: KoukiOS powers off again (it keeps charging), at once with -f: a plain poweroff only asks
+# BusyBox init, which acts on it after every boot script has run (the carousel was already up). sync and the HOME
+# partition unmounted first; nothing else has written yet. power_supply/*/online is no use: the battery's says
+# "present". What was read goes to koukios/boot_source; koukios/charge_boot (an empty file) turns the check off.
+# Tested by system/tools/test_s90.py
+S90 = """#!/bin/sh
+B=/sys/class/backlight/backlight/brightness
+F=/var/lib/display/brightness
+K=/home/player/koukios
+D=/sys/kernel/debug
+case "$1" in
+start)
+chgrp video $B;chmod 664 $B;mkdir -p ${F%/*}
+if [ -r $F ];then cat $F >$B;else echo 5 >$B;fi
+mount -t debugfs d $D 2>/dev/null
+for d in $D/regmap/*;do grep -qs axp $d/name&&r=$(sed -n 's/^00: //p' $d/registers);done
+echo "${r:-?}" >$K/boot_source
+[ -n "$r" ]&&[ $((0x$r&1&&0x$r&160)) = 1 ]&&[ ! -f $K/charge_boot ]&&{ sync;umount ${K%/*};poweroff -f;};;
+stop)mkdir -p ${F%/*};cat $B >$F.tmp&&mv $F.tmp $F;;
+esac
+"""
+
+
 def text_padded(text_, size):
     """Text + a '#' comment line filling up to the original size."""
     b = text_.encode()
@@ -182,7 +209,7 @@ def logo(side_, wall_=False):
 
 def version():
     v = os.path.join(KOUKI, "installer", "card_goodluck", "koukios", "VERSAO.txt")
-    return open(v).read().strip() if os.path.exists(v) else "0.2.1"
+    return open(v).read().strip() if os.path.exists(v) else "0.2.2"
 
 
 def swaps(fs):
@@ -206,6 +233,8 @@ def swaps(fs):
         "/usr/share/icons/glos-logo.png": lambda d: png_exact(logos[316], len(d)),
         # short tap on the power button: KoukiOS power menu (koukios/power.sh; in a game, turns the screen off as before)
         "/etc/triggerhappy/triggers.d/power.conf": lambda d: text_padded("KEY_POWER 0 sh /home/player/koukios/power.sh\n", len(d)),
+        # powered on by plugging the charger in: off again (S90 above)
+        "/etc/init.d/S90backlight": lambda d: text_padded(S90, len(d)),
         # volume keys: koukios/v.sh (mute also turns the amp off, the level survives a reboot); same length, 4 lines
         "/etc/triggerhappy/triggers.d/volume.conf": lambda d: swap(d, b"/usr/local/bin/volstep.sh", b"/home/player/koukios/v.sh", 4),
         # clock: player may run date as root (Settings > System > Date and time; launcher.sh restores the saved time).

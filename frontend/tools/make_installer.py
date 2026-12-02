@@ -16,7 +16,7 @@ FRONT = os.path.dirname(HERE)
 INST = os.path.join(os.path.dirname(FRONT), "installer")
 OUTPUT = os.path.join(INST, "card")
 DROPIN = "storage/.config/system.d/emustation.service.d/koukios.conf"
-VERSION = "0.2.1" + ("-debug" if os.environ.get("KOUKI_DEBUG") else "")  # sh build.sh installer / KOUKI_DEBUG=1 ...
+VERSION = "0.2.2" + ("-debug" if os.environ.get("KOUKI_DEBUG") else "")  # sh build.sh installer / KOUKI_DEBUG=1 ...
 
 CONF_ACTIVE = """# KoukiOS: carousel before EmulationStation. The '-' makes ES open even if KoukiOS fails.
 [Service]
