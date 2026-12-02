@@ -42,7 +42,7 @@ Re-run everything: in `KoukiOS/frontend`: `sh build.sh check`, `python -I tools/
 | 30 | DraStic copied from the user's factory image (ext4 reader in C#), user config kept on re-import | PASS | `Testes.cs` (real `original/r36s.img`) |
 | 31 | Volume: 50% at install, 30% survives a reboot over asound.state, 0% = DAC mute + amp off, headphones mode kept | PASS on the PC (stub amixer, 6/6) | `installer/goodluck/v.sh` test in the report |
 | 32 | Launcher: Start with KoukiOS/Puppy, Puppy session after a game, Puppy > KoukiOS, B held, DISABLED, clock restore | PASS on the PC (stubs, 9/9) | `installer/goodluck/launcher.sh` test in the report |
-| 33 | System patch: volume.conf -> v.sh, doas `date`; applied to a written card without erasing (13 chunks, 2nd run 0, factory image refused) | PASS on an image copy | `brand_koukios.py --apply`, `Testes.cs` |
+| 33 | System patch: volume.conf -> v.sh, doas `date`; applied to a written card without erasing (14 chunks, 2nd run 0, factory image refused) | PASS on an image copy | `brand_koukios.py --apply`, `Testes.cs` |
 | 34 | Settings > System (Start with, DS emulator, Date and time, Time zone), Apps = Puppy's applications, About = name/description/author | PASS (screens, 3 languages, 72/72 each) | `captures/settings_tab7*`, `settings_system_*` |
 | 35 | Labels: no stretching (crop only if >= 70% stays, else fit), damaged pack ignored and logged | PASS | `Testes.cs`, `pack_labels.fit_label` self-check, truncated-pack run |
 | 36 | Original game card for consoles without a 3D model (notch, inset cover, soft shadow) | PASS (screens) | `captures/sys_00.png`, `sys_00_2d.png` |

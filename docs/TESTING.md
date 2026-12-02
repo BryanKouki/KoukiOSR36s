@@ -11,7 +11,7 @@ Se algo cair, traga `koukios\game.log` e `koukios\koukios.log` (partição KOUKI
 |---|-------|----------------|
 | 1 | Mario Kart DS (150cc → copa), New Super Mario Bros., Pokémon HeartGold, ~5 min cada | Não cai. SELECT+X abre o menu do DSperate (ligue o FPS dele e anote), SELECT+START volta, R2 troca layout (primeiro as 13 visões do Advanced Drastic, sem contorno, depois as do DSperate), L2 troca as telas |
 | 1a | Pokémon (GBA): salvar no jogo, esperar 15 s, sair com **SELECT+START**, abrir de novo; repetir com um jogo de DS | O save novo está lá. `game.log` tem a linha `exited:` depois do jogo (antes, ela faltava) |
-| 1f | Aparelho desligado: ligar o carregador | Mostra a bateria do U-Boot e desliga de novo sozinho (continua carregando). `koukios.log`: linha `boot: ... androidboot.mode=charger`. Ligar pelo botão com o carregador ligado: abre normal |
+| 1f | Aparelho desligado: ligar o carregador | Pode acender por alguns segundos e desliga de novo sozinho (continua carregando). `koukios/boot_source` com bit 0 ligado (ex.: `f5`). Ligar pelo botão com o carregador ligado: abre normal, `boot_source` com bit 0 desligado |
 | 1g | Y → Sistema → **Desligar ou reiniciar** | Abre o mesmo menu do botão de energia |
 | 1h | Plataforma **Ports** no carrossel; abrir o GAMBIT 21 (com outro port LÖVE em `ports/`, ex.: Balatro/runuts) | O ícone como capa; o jogo abre; SELECT+START volta e o save dele fica |
 | 1i | Manager → Ajustes → KoukiOS: marcar "salvar o save do jogo também a cada" 30 min; trocar para 5; desmarcar | `retroarch.cfg` do cartão: `autosave_interval = "1800"`, depois `"300"`, depois `"0"` |

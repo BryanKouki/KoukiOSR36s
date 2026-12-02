@@ -848,7 +848,7 @@ static void draw_item(const Item *it, float x, float y, float w, float a, int fo
 static void draw_about(float x, float y, float a)
 {
     static const char *const L[] = {
-        "KoukiOS 0.2.1", "", "about.1", "about.2", "", "about.author", "", "about.licenses",
+        "KoukiOS 0.2.2", "", "about.1", "about.2", "", "about.author", "", "about.licenses",
     };
     PanelColors c = panel_colors();
     for (int i = 0; i < (int)(sizeof L / sizeof L[0]); i++) ui_text(x + 4, y + 8 + (float)i * 26, T(L[i]), ca(c.text, a));

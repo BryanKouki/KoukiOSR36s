@@ -8,9 +8,13 @@ the emulator while you play.
 
 > **Tested on:** R36S clone, board **GA36-MB V1.2 20260416**, screen **panel 2**, factory image
 > `GA36-UDT-ARKOS-TF-R-20260825` (EmuELEC 4.7, shown as "ArkOS 2.0").
-> Status: **v0.2.1** (preview). Everything below is checked on the PC with automated 640x480 captures (72 screens in
+> Status: **v0.2.2** (preview). Everything below is checked on the PC with automated 640x480 captures (72 screens in
 > each of 3 languages) and PASS/FAIL tests; the device test list is in [docs/TESTING.md](docs/TESTING.md) and what
 > still needs the device is in [docs/AUDIT.md](docs/AUDIT.md).
+>
+> **Last version.** The author's R36S has been sold, so KoukiOS can no longer be tested or changed: **v0.2.2 is
+> final**. What it was built from (images, sources, tools, with dates and SHA-256) and what was checked on the
+> device is in [PROVENANCE.md](PROVENANCE.md).
 
 ### Three ways to use it
 
@@ -223,3 +227,10 @@ See [CREDITS.md](CREDITS.md) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md
 **Cartouche** (GPL-3.0), so KoukiOS is distributed under the **GPL-3.0** ([LICENSE](LICENSE)).
 
 A personal project, not affiliated with the device makers or the console brands.
+
+## Project status
+
+The author's R36S has been sold (noted 2026-12-02). With no device to run it on, there will be no more
+testing, fixes or versions: **v0.2.2 is the last one**. The code stays here under the GPL-3.0 for anyone with the
+same board (GA36-MB V1.2, Allwinner A33) who wants to continue it; [PROVENANCE.md](PROVENANCE.md) lists the exact
+inputs used and what was and was not checked on the real device.

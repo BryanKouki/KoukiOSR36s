@@ -1,5 +1,31 @@
 # Changelog
 
+## v0.2.2 — 2026-12-01
+
+### Fixed
+
+- **Still powered on by itself when the charger was plugged in** (full KoukiOS). 0.2.0's fix looked for a "charge
+  mode" in the kernel's command line, which this board never sends (seen in `koukios.log` on the device), so it never
+  acted. The power chip (AXP223) itself says why it started: KoukiOS's system patch now reads its register 00h as root
+  early in the boot (`/etc/init.d/S90backlight`, the brightness kept as before) and, when the power-on came from the
+  charger and a charger is plugged in, powers off again (the battery keeps charging while off). The power key starts
+  it as usual, charger or not. What was read goes to `koukios/boot_source` and the boot line of `koukios/koukios.log`;
+  an empty `koukios/charge_boot` file turns the check off. It powers off at once (a plain `poweroff` that early waited
+  for the whole boot, carousel included). Checked on the device: plugged in while off, it powers off again by itself.
+- **Update the card's system** accepts a card already patched by an earlier KoukiOS (the patch names the version in
+  `/etc/os-release`): before, an update after a new version could refuse the card as "not goodluckOS".
+- `koukios/boot.txt`, rewritten at every power-on whatever the log level: the boot line, whether the charger check
+  is in the system, what the power chip said and the power supplies (for a bug report).
+
+### Notes
+
+- Update with **Installation > Update KoukiOS** and then **Installation > Update the card's system**
+  (administrator) for the charger fix. Everything else is as in 0.2.1.
+- `PROVENANCE.md`: every image, source and tool KoukiOS was built from (dates, sizes, SHA-256) and what was checked
+  on the device.
+- **Last version.** The author's R36S has been sold: KoukiOS can no longer be tested or changed, so 0.2.2 is the
+  final release.
+
 ## v0.2.1 — 2026-11-23
 
 ### Changed
@@ -25,7 +51,6 @@
 - **GAMBIT 21 runs on its own:** it now comes with its LÖVE 11.5 runtime (`love-11.5` and `lib/`, armhf, taken from
   the GA36-MB Balatro port's build of Debian packages, licenses and sources in `lib/licenses`), instead of needing
   another LÖVE port in `ports/`.
-
 ### Notes
 
 - Update with **Installation > Update KoukiOS**. Everything else is as in 0.2.0.
